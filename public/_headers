@@ -23,6 +23,12 @@
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Films et images des pages : une empreinte dans le nom, donc un cache long.
+/assets/film/*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/img/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /.well-known/security.txt
   Content-Type: text/plain; charset=utf-8
 

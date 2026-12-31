@@ -1,0 +1,3 @@
+// Le film attend la fin du chargement, ou le premier geste : la page s'affiche d'abord, avec une image fixe à sa place.
+window.DEPART=new Promise(ok=>{let f=0;const p=()=>{if(!f){f=1;ok()}},apres=()=>setTimeout(p,900);for(const e of ['scroll','pointerdown','keydown','touchstart'])addEventListener(e,p,{once:true,passive:true});document.readyState==='complete'?apres():addEventListener('load',apres,{once:true})});
+{const f=()=>{for(const i of document.querySelectorAll('img.affiche')){const c=i.nextElementSibling,x=c.getContext('2d'),d=x.drawImage;x.drawImage=function(...a){d.apply(x,a);i.remove();delete x.drawImage}}};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()}

@@ -61,7 +61,7 @@ export function creerSelecteur(racine, { nom = 'creneau', surChoix = () => {}, p
 
   function choisirJour(k, idCreneau = null) {
     etat.jour = k;
-    const radio = zJours.querySelector(`input[value="${k}"]`); if (radio) { radio.checked = true; radio.closest('label').scrollIntoView({ block: 'nearest', inline: 'center' }); }
+    const radio = zJours.querySelector(`input[value="${k}"]`); if (radio) { radio.checked = true; const l = radio.closest('label'); zJours.scrollTo({ left: l.offsetLeft - (zJours.clientWidth - l.offsetWidth) / 2, behavior: 'smooth' }); }
     zHeures.textContent = '';
     const liste = etat.parJour.get(k) || [];
     const titre = racine.querySelector('[data-jour-titre]');
