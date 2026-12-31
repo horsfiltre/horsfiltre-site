@@ -31,8 +31,8 @@ const estRessource = (u) => EXTENSIONS_RESSOURCE.test(u) && !u.endsWith('.html')
 // Pages que les menus et pieds de page annoncent et qui restent à écrire. Un menu qui y pointe est connu et accepté ; un NOUVEAU
 // lien vers une page absente ne l'est pas. Quand une page est créée, son adresse doit être retirée d'ici (le test l'exige).
 const PAGES_A_ECRIRE = [
-  '/methode/', '/histoires/', '/tarifs/', '/parents/', '/equipe/', '/questions/', '/test/', '/chiffres/', '/ressources/', '/verifier/',
-  '/coulisses/', '/plan-du-site/', '/accessibilite/', '/cookies/',
+  '/histoires/', '/tarifs/', '/parents/', '/equipe/', '/questions/', '/test/', '/chiffres/', '/ressources/', '/verifier/',
+  '/plan-du-site/', '/accessibilite/', '/cookies/',
   '/cgv.html', '/confidentialite.html', '/mentions-legales.html',
 ];
 
