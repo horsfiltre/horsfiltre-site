@@ -1,5 +1,6 @@
-// Échange réservé : la place se remplit, l'agenda s'ajoute, l'échange se prépare.
-import { fichierAgenda, lienGoogleAgenda, heure, heureLocale, jour, majuscule } from './temps.js';
+// Échange réservé : l'horloge affiche le rendez-vous, l'agenda s'ajoute, l'échange se prépare.
+import { enParis, fichierAgenda, lienGoogleAgenda, heure, heureLocale, jour, majuscule } from './temps.js';
+import { montrer } from './horloge.js';
 import { DEMO } from './api.js';
 
 const d = document, $ = (s) => d.querySelector(s);
@@ -10,11 +11,10 @@ if (!r) { bloc.hidden = true; vide.hidden = false; }
 else {
   const debut = new Date(r.debut), fin = new Date(r.fin), loc = heureLocale(debut), qui = r.accompagnant?.prenom || 'votre accompagnant';
   $('[data-quand]').textContent = `${majuscule(jour(debut))}, ${heure(debut)} à ${heure(fin)}`;
-  $('[data-local]').textContent = loc ? `Heure de Paris. Chez vous : ${loc.replace(' chez vous', '')}.` : 'Heure de Paris.';
-  $('[data-qui]').textContent = qui;
+  $('[data-local]').textContent = loc ? `Heure de Paris. Chez vous : ${loc.replace(' chez vous', '')}.` : '';
   $('[data-comment]').textContent = r.canal === 'whatsapp'
-    ? `Sur WhatsApp : ${qui} vous appellera au numéro que vous avez indiqué.`
-    : `En visio : le lien Google Meet de ${qui} est dans votre e-mail de confirmation.`;
+    ? `${qui} vous appelle sur WhatsApp, au numéro que vous avez indiqué.`
+    : `Avec ${qui}, en visio. Le lien vous attend dans votre boîte.`;
   $('[data-email]').textContent = r.email || 'votre adresse';
   // Une adresse fausse : la personne n'a ni le lien d'annulation ni le lien de visio. Son message à l'équipe porte l'identifiant de sa réservation.
   const correction = $('[data-mauvaise-adresse]');
@@ -27,8 +27,7 @@ else {
   ics.download = 'echange-hors-filtre.ics';
   $('[data-google]').href = lienGoogleAgenda({ debut, fin, titre, description });
   if (DEMO && r.jetonDemo) { const g = $('[data-gerer-demo]'); g.hidden = false; g.querySelector('a').href = `/reserver/gerer/#${r.jetonDemo}`; }
-  // la place se remplit : le carré Signal, c'est vous (la sortie de la grille reste réservée à la signature)
-  requestAnimationFrame(() => setTimeout(() => $('.place')?.classList.add('is-prise'), 250));
+  setTimeout(() => montrer(enParis(debut)), 350);
   d.title = `Échange réservé, ${jour(debut)} — Hors Filtre`;
   $('h1')?.focus();
 }

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 // Ces tests relisent le code : le comportement réel (rien ne clignote) est prouvé dans un navigateur, hors du pipeline. Ici, on
 // garde en place ce dont ce comportement dépend, pour qu'un retrait par mégarde se voie.
 const html = readFileSync('public/reserver/index.html', 'utf8');
-const css = readFileSync('public/assets/css/reserver.css', 'utf8');
+// La feuille que la page charge vraiment : une règle dans un fichier oublié ne protège personne.
+const css = readFileSync(`public${html.match(/href="(\/assets\/css\/reserver-page-[a-f0-9]+\.css)"/)[1]}`, 'utf8');
 const js = readFileSync('public/assets/js/reserver.js', 'utf8');
 
 test('formulaire : il garde sa place sans se montrer tant que la liste des créneaux n’est pas chargée', () => {

@@ -41,9 +41,8 @@ test('réservation : la page n’annonce pas une équipe de quatre associés tan
   assert.match(lire('public/reserver/index.html'), /Avec un membre de l’équipe de Hors Filtre, qui sera aussi votre accompagnant\./);
 });
 
-test('réservation : chaque page garde un moyen de contact réel (l’adresse e-mail), et le bouton flottant l’utilise', () => {
+test('réservation : chaque page garde un moyen de contact réel (l’adresse e-mail), et la page de confirmation aussi', () => {
   for (const f of PAGES) assert.match(lire(f), /<a href="mailto:contact@horsfiltre\.fr">contact@horsfiltre\.fr<\/a>/i, f);
-  assert.match(lire('public/reserver/confirmation/index.html'), /<a class="fab" href="mailto:contact@horsfiltre\.fr">/i);
 });
 
 test('réservation : le pied de page garde l’année dynamique et la marque, sans mention d’un identifiant inexistant', () => {
@@ -57,7 +56,7 @@ const CONFIRMATION_JS = lire('public/assets/js/confirmation.js');
 const RESERVER_JS = lire('public/assets/js/reserver.js');
 
 test('confirmation : un conseil si l’e-mail n’arrive pas, avec les indésirables, et un lien de correction vers l’équipe', () => {
-  const bloc = CONFIRMATION.match(/<p class="small muted" data-pas-recu>.*?<\/p>/is)?.[0] ?? '';
+  const bloc = CONFIRMATION.match(/<p class="p small muted" data-pas-recu>.*?<\/p>/is)?.[0] ?? '';
   assert.match(bloc, /quelques minutes/i);
   // CLAUDE.md : aucun délai sans source. Le temps d'arrivée d'un e-mail n'a jamais été mesuré : pas de chiffre dans ce conseil.
   assert.doesNotMatch(bloc, /\d|\b(cinq|dix|quinze|vingt|trente)\b/i);
@@ -116,25 +115,28 @@ test('réservation : le champ e-mail déclare ses attributs de saisie (pas de ma
   assert.doesNotMatch(champ, /autocapitalize/i);
 });
 
-test('confirmation : le bouton flottant ouvre un e-mail, et son icône est une enveloppe (pas le logo WhatsApp)', () => {
-  const fab = CONFIRMATION.match(/<a class="fab"[^>]*>.*?<\/a>/is)?.[0] ?? '';
-  assert.match(fab, /href="mailto:contact@horsfiltre\.fr"/i);
-  assert.match(fab, /data-icone="courrier"/);
-  // le tracé du logo WhatsApp : un bouton qui ne mène pas à WhatsApp ne doit pas en porter le logo
-  assert.doesNotMatch(fab, /M12 2a10 10 0 0 0-8\.6 15\.1/);
-  assert.match(fab, /Une question/);
+test('confirmation et gestion : les mêmes menu, pied de page et feuille de style que la réservation, et plus rien de l’ancien site', () => {
+  const reserver = lire('public/reserver/index.html'), feuille = reserver.match(/reserver-page-[a-f0-9]+\.css/)[0], menu = (h) => h.match(/<nav class="mn".*?<\/nav>/s)?.[0];
+  for (const f of ['confirmation', 'gerer']) {
+    const h = lire(`public/reserver/${f}/index.html`);
+    assert.ok(h.includes(feuille), f); assert.equal(menu(h), menu(reserver), f);
+    assert.equal((h.match(/<h1/g) ?? []).length, f === 'gerer' ? 1 : 2, f); // confirmation : un titre par état, un seul visible
+    assert.doesNotMatch(h, /hf\.(css|js)|class="(foot|fab|top)"|\/(histoires|tarifs|parents|test|equipe)\//, f);
+  }
 });
 
-test('confirmation : le bouton flottant s’écarte devant toutes les actions de la page, y compris « Ajouter à mon agenda » (.btn-ink)', () => {
-  const hf = lire('public/assets/js/hf.js');
-  const liste = hf.match(/d\.querySelectorAll\('([^']*\.sticky-bar[^']*)'\)\.forEach\(function \(b\) \{ io\.observe\(b\)/)?.[1] ?? '';
-  assert.ok(liste.length > 0, 'la liste des éléments observés existe');
-  // Chaque classe de bouton utilisée sur une page qui porte le bouton flottant doit y figurer.
-  const classes = new Set([...CONFIRMATION.matchAll(/class="btn (btn-[a-z]+)/g)].map((m) => m[1]));
-  for (const c of classes) assert.ok(liste.includes(`.${c}`), `.${c} manque dans la liste : le bouton flottant la recouvrirait`);
-  assert.ok(classes.has('btn-ink'), 'la page porte bien un .btn-ink');
-  // Le lien de correction est aussi une action : à 320 px de large, le bouton flottant le recouvrait.
-  assert.ok(liste.includes('[data-mauvaise-adresse]'), 'le lien de correction manque dans la liste');
+test('partage : chaque page publique a son titre, son adresse complète et une image qui existe vraiment', () => {
+  for (const f of readdirSync('public', { recursive: true }).map(String).filter((x) => x.endsWith('index.html') && !/confirmation|gerer/.test(x))) {
+    const h = lire(`public/${f}`), meta = (n) => h.match(new RegExp(`<meta property="og:${n}" content="([^"]*)"`))?.[1] ?? '';
+    assert.ok(meta('title') && meta('description'), f); assert.match(meta('url'), /^https:\/\/horsfiltre\.fr\//, f);
+    assert.ok(existsSync(meta('image').replace('https://horsfiltre.fr', 'public')), `${f} : ${meta('image')}`);
+  }
+});
+
+test('site : chaque lien interne mène à une page ou un fichier qui existe', () => {
+  for (const f of readdirSync('public', { recursive: true }).map(String).filter((x) => x.endsWith('.html'))) {
+    for (const [, url] of lire(`public/${f}`).matchAll(/(?:href|src)="(\/[^"#?]*)/g)) assert.ok(existsSync(`public${url.endsWith('/') ? `${url}index.html` : url}`), `${f} : ${url}`);
+  }
 });
 
 test('procédure d’équipe : l’adresse incorrecte a sa conduite à tenir, fidèle à ce que le produit sait faire', async () => {

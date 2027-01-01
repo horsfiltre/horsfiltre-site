@@ -2,7 +2,8 @@
 // Lien recommandé : /reserver/gerer/#<jeton> (le fragment ne part jamais au serveur ni dans les journaux).
 import { consulter, annuler, reporter, lireJeton, nouvelleCle, ErreurApi } from './api.js';
 import { creerSelecteur } from './agenda.js';
-import { heure, heureLocale, jour, majuscule } from './temps.js';
+import { enParis, heure, heureLocale, jour, majuscule } from './temps.js';
+import { afficher as horloge, montrer } from './horloge.js';
 
 const d = document, $ = (s, r = d) => r.querySelector(s);
 const jeton = decodeURIComponent((location.hash.slice(1) || location.pathname.replace(/^\/reserver\/gerer\/?/, '')).trim());
@@ -16,13 +17,13 @@ function afficher(r) {
   resa = r;
   const dt = new Date(r.debut), fin = new Date(r.fin), loc = heureLocale(dt);
   $('[data-quand]').textContent = `${majuscule(jour(dt))}, ${heure(dt)} à ${heure(fin)}`;
-  $('[data-qui]').textContent = `avec ${r.accompagnant.prenom}, ${r.canal === 'whatsapp' ? 'sur WhatsApp' : 'en visio'}${loc ? ` · ${loc}` : ''}`;
+  $('[data-qui]').textContent = `Avec ${r.accompagnant.prenom}, ${r.canal === 'whatsapp' ? 'sur WhatsApp' : 'en visio'}${loc ? ` · ${loc}` : ''}`;
   const b = $('[data-statut-resa]');
   b.textContent = r.statut === 'confirmee' ? 'Confirmé' : r.statut === 'annulee' ? 'Annulé' : 'Passé';
-  b.className = `badge ${r.statut === 'confirmee' ? 'b-ok' : r.statut === 'annulee' ? 'b-ko' : 'b-neutral'}`;
+  b.className = `etat ${r.statut === 'confirmee' ? 'b-ok' : r.statut === 'annulee' ? 'b-ko' : 'b-neutral'}`;
   $('[data-actions]').hidden = r.statut !== 'confirmee';
   voir(r.statut === 'annulee' ? 'annulee' : 'resa');
-  if (r.statut === 'annulee') zones.resa.hidden = false;
+  if (r.statut === 'annulee') { $('h1').textContent = 'C’est annulé.'; horloge({ sem: 'C’EST', num: 'BIEN', mois: 'NOTÉ', h: '', m: '' }); } else montrer(enParis(dt));
 }
 async function demarrer() {
   if (!info) return erreur('Ce lien n’est pas complet. Utilisez le bouton de votre e-mail de confirmation.');
@@ -39,14 +40,14 @@ $('[data-annuler]')?.addEventListener('click', () => { $('[data-confirmer-annula
 $('[data-garder]')?.addEventListener('click', () => { $('[data-confirmer-annulation]').hidden = true; $('[data-annuler]').focus(); });
 $('[data-oui-annuler]')?.addEventListener('click', async (ev) => {
   const b = ev.currentTarget; b.setAttribute('aria-disabled', 'true'); b.textContent = 'Annulation…';
-  try { afficher(await annuler(resa.id, jeton)); $('[data-annulee] h2').focus(); }
+  try { afficher(await annuler(resa.id, jeton)); scrollTo({ top: 0 }); $('h1').focus({ preventScroll: true }); }
   catch (e) { b.removeAttribute('aria-disabled'); b.textContent = 'Oui, annuler l’échange'; $('[data-message-action]').textContent = e.status === 409 ? 'Cet échange ne peut plus être annulé en ligne.' : 'L’annulation a échoué. Réessayez, ou écrivez-nous.'; }
 });
 
 /* reporter : le même sélecteur que la réservation */
 let sel = null, cle = null;
 $('[data-reporter]')?.addEventListener('click', async () => {
-  zones.report.hidden = false; $('[data-report] h2').focus();
+  $('[data-confirmer-annulation]').hidden = true; zones.report.hidden = false; $('[data-report] h2').focus({ preventScroll: true }); zones.report.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   if (!sel) sel = creerSelecteur($('[data-report] [data-agenda]'), { nom: 'report', surChoix: (c) => { cle = null; $('[data-valider-report]').disabled = !c; } });
   await sel.charger().catch(() => { $('[data-message-report]').textContent = 'Les créneaux n’ont pas pu être chargés.'; });
 });
@@ -58,7 +59,7 @@ $('[data-valider-report]')?.addEventListener('click', async (ev) => {
     afficher(await reporter(resa.id, jeton, c.id, cle));
     zones.report.hidden = true;
     $('[data-message-action]').textContent = 'C’est noté : votre échange est déplacé. Un e-mail de confirmation part maintenant.';
-    $('[data-resa] h2').focus();
+    scrollTo({ top: 0 }); $('[data-resa] h2').focus({ preventScroll: true });
   } catch (e) {
     b.disabled = false; b.textContent = 'Déplacer mon échange';
     $('[data-message-report]').textContent = e.status === 409 ? 'Ce créneau vient d’être pris. Choisissez-en un autre.' : 'Le report a échoué. Réessayez, ou écrivez-nous.';
