@@ -1,0 +1,16 @@
+name: Diagnostic OIDC
+on:
+  push:
+    branches: [diag-oidc]
+permissions:
+  id-token: write
+jobs:
+  nom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Sous quel nom GitHub se présente (aucun accès demandé)
+        run: |
+          jeton=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=diagnostic" | jq -r .value)
+          echo "::add-mask::$jeton"
+          jq -rR 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | "sub=\(.sub) iss=\(.iss)"' <<< "$jeton"
