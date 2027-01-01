@@ -1,8 +1,9 @@
-import { h, lienCourriel } from '../dom.js';
+import { champ, h, lienCourriel } from '../dom.js';
 import { Palette } from '../palettes.js';
 import { demanderAnnulation } from '../annulation.js';
 import { RECHERCHES, dateCourte, lienWhatsapp, motJour, phrase, titreTableau } from '../mots.js';
 import { heureTexte, libelleJour } from '../paris.js';
+import { messageErreur } from '../api.js';
 
 const LIGNES_MIN = 5, RELIRE_MS = 60_000, APPUI_MS = 1000;
 const grand = matchMedia('(min-width: 980px)');
@@ -69,7 +70,7 @@ export async function monter(el, ctx) {
     if (fiche.open) fiche.close();
     for (const l of lignes) l.bouton.classList.remove('ici');
   }
-  fiche.addEventListener('close', () => { if (ouverte) fermer(); });
+  fiche.addEventListener('close', () => { if (ouverte && !fiche.open) fermer(); }); // l'événement arrive en retard : la fiche a pu se rouvrir
   const fermerAuClavier = (e) => { if (e.key === 'Escape' && fiche.open && grand.matches && !document.querySelector('#dialogue[open]')) fermer(); };
   addEventListener('keydown', fermerAuClavier);
 
@@ -87,13 +88,13 @@ export async function monter(el, ctx) {
   }
 
   /** Enregistre, le dit sur le bouton, puis laisse le tableau tourner. */
-  async function regler(c, bouton, corps, fait, { revenir } = {}) {
+  async function regler(c, bouton, corps, fait, { revenir, envoi, apres } = {}) {
     if (occupe) return;
     occupe = true;
     fiche.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const avant = bouton.textContent;
     try {
-      await ctx.api.post(`/v1/admin/reservations/${c.reservation.id}/suivi`, corps);
+      await (envoi ? envoi() : ctx.api.post(`/v1/admin/reservations/${c.reservation.id}/suivi`, corps));
       vibrer([10, 40, 20]);
       bouton.classList.add('fait');
       bouton.textContent = fait;
@@ -102,12 +103,18 @@ export async function monter(el, ctx) {
       fermer();
       await relire();
       if (revenir) ctx.annoncer(`C’est noté pour ${c.reservation.prenom}.`, { libelle: 'Revenir', action: async () => { await ctx.api.post(`/v1/admin/reservations/${c.reservation.id}/suivi`, { issue: null }); await relire(); } });
-      if (!choses.length) titre.textContent = 'Tout est fait.';
+      if (apres) ctx.annoncer(apres);
+      // Un oui ouvre aussitôt la suite : lui donner son accès aux Coulisses.
+      const suite = corps?.issue === 'accompagne' && choses.find((x) => x.type === 'acces' && x.reservation.id === c.reservation.id);
+      if (suite) ouvrir(suite);
+      else if (!choses.length) titre.textContent = 'Tout est fait.';
       else if (grand.matches) ouvrir(choses[0], { focus: false });
     } catch (e) {
       occupe = false;
       fiche.querySelectorAll('button').forEach((b) => { b.disabled = false; });
       bouton.textContent = avant;
+      const erreur = envoi && fiche.querySelector('.fiche-erreur');
+      if (erreur) { erreur.textContent = messageErreur(e); return; } // on garde ce qui a été corrigé
       fermer();
       ctx.signaler(e);
     }
@@ -146,7 +153,15 @@ export async function monter(el, ctx) {
       r.motivation ? h('blockquote', {}, h('small', {}, `Ce que ${r.prenom} vous a écrit`), r.motivation) : null,
     ];
     const quand = r && `${libelleJour(r.debut)}, ${heureTexte(r.debut)}`;
+    const acces = () => {
+      const prenom = h('input', { value: r.prenom, autocomplete: 'off', maxlength: '40' }), email = h('input', { type: 'email', value: r.email, autocomplete: 'off', inputmode: 'email' });
+      const envoi = () => ctx.api.post('/v1/admin/candidats', { reservationId: r.id, prenom: prenom.value, email: email.value });
+      return { haut: 'Les Coulisses', titre: `Le badge de ${r.prenom} est prêt.`,
+        corps: [h('p', { class: 'sous' }, 'Vérifiez, puis envoyez. Un e-mail part avec le lien pour entrer, rien d’autre à faire.'), h('div', { class: 'saisie' }, champ('Prénom', prenom), champ('E-mail', email)), faits(['Parcours', RECHERCHES[r.recherche] ?? r.recherche]), h('p', { class: 'fiche-erreur', role: 'alert' })],
+        pied: [principal('Envoyer son invitation', (e) => regler(c, e.currentTarget, null, 'C’est parti', { envoi, apres: `L’invitation de ${prenom.value} est partie.` })), second('Plus tard', fermer)] };
+    };
     const modele = {
+      acces,
       nouvelle: () => ({ haut: 'Nouvelle réservation', titre: `${r.prenom}, ${libelleJour(r.debut)} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [principal('C’est vu', (e) => regler(c, e.currentTarget, { vue: true }, 'Vu')), annuler(r)] }),
       echange: () => ({ haut: quand, titre: Date.parse(r.debut) <= Date.now() ? `${r.prenom} est avec vous.` : `${r.prenom}, ${motJour(r.debut) === 'AUJ.' ? 'aujourd’hui' : 'demain'} à ${heureTexte(r.debut)}.`, corps: personne(),

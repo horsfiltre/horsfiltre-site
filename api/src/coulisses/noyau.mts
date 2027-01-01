@@ -1,0 +1,137 @@
+// Le noyau des Coulisses. Il fait entrer les candidats et donne la parole aux modules ; il ne sait rien de ce qu'ils font.
+//
+// Ajouter une fonction = un fichier dans `modules/`, une ligne dans `modules/index.mts`. Le contrat (ADR-0018) :
+//   - un module ne répond que sous `/v1/coulisses/m/<son nom>` ;
+//   - il ne voit que le rayon du candidat connecté, jamais un identifiant fourni par le navigateur ;
+//   - il ne lit un autre module que s'il le déclare (`lit`), et en lecture seule ;
+//   - s'il tombe, lui seul tombe ;
+//   - il peut être en ligne sans être visible (`essai`), puis ouvert à tous sans nouveau code.
+import { FORMAT_EMAIL_SIMPLE, nettoyerEmail } from './saisie.mts';
+import { Candidats, Defis, Sessions, cookieEfface, cookieSession, lireCookie, type Candidat } from './candidats.mts';
+import { ErreurVersion, rayon, type Magasin, type Rayon } from './magasin.mts';
+import type { Portier } from './portier.mts';
+import { MODULES } from './modules/index.mts';
+import { dateParis } from '../../../shared/src/index.mts';
+import { lireJson, json, origineAutorisee, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
+import { cleEssais } from '../reseau.mts';
+
+export type ContexteModule = {
+  candidat: Readonly<Pick<Candidat, 'id' | 'prenom' | 'recherche' | 'premiereVisite'>>; accompagnant: string; maintenant: Date;
+  rayon: Rayon; autre: (module: string) => Pick<Rayon, 'lire' | 'lister'>;
+  requete: Record<string, string | undefined>; corps: () => unknown;
+};
+export type ModuleServeur = {
+  id: string; etat: 'ouvert' | 'essai' | 'ferme'; lit?: readonly string[];
+  /** Le chemin est celui qui suit le nom du module : `''` ou `/quelque-chose`. */
+  routes: Record<string, (c: ContexteModule) => Promise<unknown>>;
+};
+export class RefusModule extends Error { readonly statut: number; readonly code: string; constructor(statut: number, code: string, message: string) { super(message); this.statut = statut; this.code = code; } }
+
+export type DependancesCoulisses = {
+  magasin: Magasin; portier: Portier; urlCoulisses: string;
+  inviter: (c: Candidat) => Promise<boolean>;
+  /** Candidats qui voient aussi les modules à l'essai. */
+  essayeurs?: readonly string[];
+  modules?: readonly ModuleServeur[];
+};
+
+const MAX_CODES_PAR_ADRESSE = 8, MAX_ESSAIS_PAR_CONNEXION = 60;
+const REFUS_CODE = () => probleme(422, 'code_refuse', 'Ce code ne convient pas. Vérifiez-le, ou demandez-en un nouveau.');
+const SORTIE = () => probleme(401, 'non_connecte', 'Votre session est terminée. Reconnectez-vous.');
+const texte = (v: unknown, max: number) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined);
+
+const visibles = (d: DependancesCoulisses, id: string) => (d.modules ?? MODULES).filter((m) => m.etat === 'ouvert' || (m.etat === 'essai' && d.essayeurs?.includes(id)));
+
+async function entrer(c: Contexte, d: DependancesCoulisses, email: string, acces: string): Promise<Reponse> {
+  const candidats = new Candidats(d.magasin), f = await candidats.parEmail(email);
+  if (!f || f.valeur.etat === 'suspendu') return REFUS_CODE();
+  const quand = c.maintenant.toISOString();
+  await candidats.modifier(f.valeur.id, { etat: 'actif', derniereVisite: quand, ...(f.valeur.premiereVisite ? {} : { premiereVisite: quand }) });
+  return { ...json(200, { premiere: !f.valeur.premiereVisite, cle: f.valeur.cle }), cookies: [cookieSession(await new Sessions(d.magasin).ouvrir(f.valeur.id, acces, c.maintenant))] };
+}
+
+type Connecte = { candidat: Candidat; jeton: string; acces: string | undefined };
+async function qui(c: Contexte, d: DependancesCoulisses): Promise<Connecte | undefined> {
+  const jeton = lireCookie(c.req.cookies), s = await new Sessions(d.magasin).lire(jeton, c.maintenant);
+  const f = s && await new Candidats(d.magasin).lire(s.candidatId);
+  if (!f || f.valeur.etat === 'suspendu') return undefined;
+  return { candidat: f.valeur, jeton: jeton!, acces: s.acces && Date.parse(s.acces.jusqua) > c.maintenant.getTime() ? s.acces.jeton : undefined };
+}
+
+type Traiter = (c: Contexte, d: DependancesCoulisses) => Promise<Reponse>;
+const route = (methode: string, motif: RegExp, nom: string, traiter: Traiter): Route => ({
+  methode, motif, nom: `coulisses_${nom}`, coulisses: true,
+  async traiter(c) {
+    if (!c.deps.coulisses) return probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.');
+    // Le cookie part tout seul avec chaque requête : une écriture doit donc prouver qu'elle vient de notre page.
+    if (methode !== 'GET' && !origineAutorisee(c.req.entetes.origin, c.deps.originesCoulisses ?? [])) return probleme(403, 'origine_refusee', "Cette origine n'est pas autorisée.");
+    return traiter(c, c.deps.coulisses);
+  },
+});
+const connecte = (traiter: (c: Contexte, d: DependancesCoulisses, moi: Connecte) => Promise<Reponse>): Traiter => async (c, d) => { const moi = await qui(c, d); return moi ? traiter(c, d, moi) : SORTIE(); };
+const objet = (c: Contexte): Record<string, unknown> | Reponse => { const r = lireJson(c.req); return r.ok ? (r.valeur && typeof r.valeur === 'object' && !Array.isArray(r.valeur) ? r.valeur as Record<string, unknown> : {}) : r.reponse; };
+const estReponse = (v: Record<string, unknown> | Reponse): v is Reponse => 'statut' in v && 'corps' in v && 'entetes' in v;
+
+export const ROUTES_COULISSES: Route[] = [
+  route('POST', /^\/v1\/coulisses\/connexion$/, 'connexion', async (c, d) => {
+    const o = objet(c); if (estReponse(o)) return o;
+    const email = nettoyerEmail(o.email), avec = o.avec === 'cle' ? 'cle' as const : 'code' as const, jour = dateParis(c.maintenant);
+    if (!email || !FORMAT_EMAIL_SIMPLE.test(email)) return probleme(422, 'donnees_invalides', 'Indiquez votre adresse e-mail.', { erreurs: { email: 'Indiquez votre adresse e-mail.' } });
+    const trop = () => probleme(429, 'trop_d_essais', 'Trop d’essais aujourd’hui. Écrivez à votre accompagnant, il vous ouvre la porte.');
+    if (c.req.ip && !(await c.deps.stockage.prendreQuota(`coulisses:${cleEssais(c.deps.secretJeton, c.req.ip, jour)}`, jour, MAX_ESSAIS_PAR_CONNEXION))) return trop();
+    const f = await new Candidats(d.magasin).parEmail(email), defis = new Defis(d.magasin);
+    // Adresse inconnue, accès suspendu, trop de codes : même réponse, et aucun message envoyé à quelqu'un qui n'a rien demandé.
+    const permis = f && f.valeur.etat !== 'suspendu' && (avec === 'cle' || await c.deps.stockage.prendreQuota(`coulisses-code:${f.valeur.id}`, jour, MAX_CODES_PAR_ADRESSE));
+    const r = permis ? await d.portier.commencer(email, avec) : undefined;
+    return json(200, { defi: await defis.ouvrir(r && { email, session: r.session }, c.maintenant), ...(avec === 'cle' ? { cle: r?.cle ?? null } : {}) });
+  }),
+  route('POST', /^\/v1\/coulisses\/entree$/, 'entree', async (c, d) => {
+    const o = objet(c); if (estReponse(o)) return o;
+    const jeton = texte(o.defi, 64), code = texte(o.code, 12), jour = dateParis(c.maintenant);
+    if (!jeton || (code ? !/^\d{6,8}$/.test(code) : !o.cle)) return REFUS_CODE();
+    if (c.req.ip && !(await c.deps.stockage.prendreQuota(`coulisses:${cleEssais(c.deps.secretJeton, c.req.ip, jour)}`, jour, MAX_ESSAIS_PAR_CONNEXION))) return probleme(429, 'trop_d_essais', 'Trop d’essais aujourd’hui.');
+    const defis = new Defis(d.magasin), defi = await defis.essayer(jeton);
+    const r = defi && await d.portier.verifier(defi.email, defi.session, code ? { code } : { cle: o.cle });
+    if (!r) return REFUS_CODE();
+    if (!('acces' in r)) { await defis.avancer(jeton, r.session); return REFUS_CODE(); }
+    await defis.fermer(jeton);
+    return entrer(c, d, defi.email, r.acces);
+  }),
+  route('GET', /^\/v1\/coulisses\/moi$/, 'moi', connecte(async (c, d, { candidat: x }) =>
+    json(200, { prenom: x.prenom, recherche: x.recherche, cle: x.cle, accompagnant: await c.deps.prenomDe(x.accompagnantId), depuis: x.premiereVisite, modules: visibles(d, x.id).map((m) => m.id) }))),
+  route('POST', /^\/v1\/coulisses\/cle\/preparation$/, 'cle_preparation', connecte(async (_c, d, moi) =>
+    (moi.acces ? json(200, { options: await d.portier.preparerCle(moi.acces) }) : probleme(409, 'code_a_refaire', 'Entrez un nouveau code pour ajouter une clé.')))),
+  route('POST', /^\/v1\/coulisses\/cle$/, 'cle', connecte(async (c, d, moi) => {
+    const o = objet(c); if (estReponse(o)) return o;
+    if (!moi.acces || !o.cle) return probleme(409, 'code_a_refaire', 'Entrez un nouveau code pour ajouter une clé.');
+    await d.portier.enregistrerCle(moi.acces, o.cle);
+    await new Candidats(d.magasin).modifier(moi.candidat.id, { cle: true });
+    return json(200, { cle: true });
+  })),
+  route('POST', /^\/v1\/coulisses\/sortie$/, 'sortie', async (c, d) => {
+    const jeton = lireCookie(c.req.cookies);
+    if (jeton) await new Sessions(d.magasin).fermer(jeton);
+    return { ...json(200, {}), cookies: [cookieEfface] };
+  }),
+  ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, /^\/v1\/coulisses\/m\/([a-z][a-z-]{1,23})(\/[\w/-]{1,80})?$/, 'module', connecte(async (c, d, { candidat }) => {
+    const [nom, chemin = ''] = c.parametres, m = visibles(d, candidat.id).find((x) => x.id === nom);
+    const cle = `${methode} ${chemin}`, faire = m && Object.hasOwn(m.routes, cle) ? m.routes[cle] : undefined;
+    if (!m || !faire) return probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.');
+    try {
+      const corps = methode === 'GET' || methode === 'DELETE' ? {} : objet(c);
+      if (estReponse(corps)) return corps;
+      const r = await faire({
+        candidat: Object.freeze({ id: candidat.id, prenom: candidat.prenom, recherche: candidat.recherche, premiereVisite: candidat.premiereVisite }),
+        accompagnant: await c.deps.prenomDe(candidat.accompagnantId), maintenant: c.maintenant, rayon: rayon(d.magasin, candidat.id, m.id),
+        autre(nomAutre) { if (!m.lit?.includes(nomAutre)) throw new Error(`lecture_non_declaree:${m.id}:${nomAutre}`); const { lire, lister } = rayon(d.magasin, candidat.id, nomAutre); return { lire, lister }; },
+        requete: c.req.requete, corps: () => corps,
+      });
+      return json(200, r ?? {});
+    } catch (e) {
+      if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
+      if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');
+      c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' });
+      return probleme(503, 'module_indisponible', 'Cette partie se repose un instant. Le reste fonctionne.');
+    }
+  }))),
+];

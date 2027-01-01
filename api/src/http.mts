@@ -23,6 +23,8 @@ import {
   type Reservation,
 } from '../../shared/src/index.mts';
 import { ROUTES_ADMIN } from './admin.mts';
+import { ROUTES_ADMIN_COULISSES } from './coulisses/administration.mts';
+import { ROUTES_COULISSES } from './coulisses/noyau.mts';
 import {
   ENTETES_COMMUNS,
   FORMAT_CLE_IDEMPOTENCE,
@@ -208,7 +210,7 @@ const ROUTES: Route[] = [
 ];
 
 
-const TOUTES_LES_ROUTES: Route[] = [...ROUTES, ...ROUTES_ADMIN];
+const TOUTES_LES_ROUTES: Route[] = [...ROUTES, ...ROUTES_ADMIN, ...ROUTES_ADMIN_COULISSES, ...ROUTES_COULISSES];
 const METHODES_PAR_CHEMIN = (chemin: string): string[] => TOUTES_LES_ROUTES.filter((r) => r.motif.test(chemin)).map((r) => r.methode);
 
 /** Contrôle d'accès des routes d'administration : une identité vérifiée, membre du groupe des administrateurs. */
@@ -225,7 +227,7 @@ export function creerGestionnaire(deps: DependancesHttp): (req: Requete) => Prom
     const debut = Date.now();
     // Les origines autorisées dépendent de la route : le site public ne peut pas appeler l'administration depuis un navigateur.
     const cible = TOUTES_LES_ROUTES.find((r) => r.motif.test(req.chemin));
-    const cors = enTetesCors(req.entetes.origin, cible?.admin ? (deps.originesAdministration ?? []) : deps.originesAutorisees);
+    const cors = enTetesCors(req.entetes.origin, cible?.admin ? (deps.originesAdministration ?? []) : cible?.coulisses ? (deps.originesCoulisses ?? []) : deps.originesAutorisees);
     let nomRoute = 'inconnue';
     let admin = false;
     let reponse: Reponse;

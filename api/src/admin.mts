@@ -359,7 +359,7 @@ export const ROUTES_ADMIN: Route[] = [
   }),
 
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {
-    const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant);
+    const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
     auditer(c, 'a_traiter_consulte');
     return json(200, {
       genereLe: c.maintenant.toISOString(), prochainLibre,

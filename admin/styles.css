@@ -151,3 +151,10 @@ ul.simple { list-style: none; padding: 0; margin: 12px 0 0; } ul.simple li { pad
 }
 @media (min-width: 980px) and (max-width: 1180px) { .rang { grid-template-columns: 110px minmax(0, 1fr) 24px; } .quoi { grid-column: 1 / -1; grid-row: 2; padding: 8px 6px 0; } .fleche { grid-column: 3; } main.a-traiter { grid-template-columns: minmax(0, 1fr) 400px; gap: 28px; } .fiche { width: 400px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01s !important; } }
+
+/* ouvrir un accès aux Coulisses */
+.saisie { display: grid; gap: 14px; margin: 22px 0; } .saisie label { display: grid; gap: 6px; color: var(--discret); font-size: 16px; }
+.saisie input { width: 100%; height: 56px; padding: 0 20px; border: 1px solid var(--champ); border-radius: 28px; background: #fff; color: var(--texte); font: inherit; font-size: 18px; }
+.fiche-erreur { color: var(--danger); margin-top: 12px; } .fiche-erreur:empty { display: none; }
+/* un écran qui ne dit qu'une chose est centré ; seules les listes se lisent depuis la gauche */
+.a-traiter h2.grand, .fiche h3, .fiche .sous, .fiche blockquote { text-align: center; text-wrap: balance; }

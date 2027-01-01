@@ -19,6 +19,10 @@ import { adresseVisiteur } from './reseau.mts';
 import { traiterRetour } from './retours.mts';
 import { creerClientDocument, StockageDynamoDB } from './stockage-dynamodb.mts';
 import { creerVerificateurTurnstile } from './turnstile.mts';
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
+import { MagasinDynamoDB } from './coulisses/magasin.mts';
+import { creerInvitation } from './coulisses/invitation.mts';
+import { portierCognito } from './coulisses/portier.mts';
 
 // ------------------------------------------------------------------------------------------------ événement et réponse
 
@@ -81,7 +85,21 @@ export type Configuration = {
   hotesTurnstile: string[] | undefined;
   /** Envoi des e-mails. Absent : la réservation fonctionne, aucun e-mail ne part (préproduction sans SES, essais). */
   courriel: ConfigurationCourriel | undefined;
+  /** Les Coulisses. Absentes : rien ne change pour le site ni pour l'administration. */
+  coulisses?: ConfigurationCoulisses | undefined;
 };
+
+export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[] };
+
+/** Tout ou rien, comme pour les e-mails. */
+export function lireConfigurationCoulisses(env: Record<string, string | undefined>): ConfigurationCoulisses | undefined {
+  const noms = ['COULISSES_POOL', 'COULISSES_CLIENT', 'COULISSES_URL'] as const, presentes = noms.filter((n) => env[n]?.trim());
+  if (!presentes.length) return undefined;
+  if (presentes.length < noms.length) throw new Error(`Configuration des Coulisses incomplète, variable(s) manquante(s) : ${noms.filter((n) => !env[n]?.trim()).join(', ')}`);
+  const url = env.COULISSES_URL!.trim().replace(/\/+$/, '');
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error('COULISSES_URL doit être une adresse https sans chemin');
+  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS) };
+}
 
 export type ConfigurationCourriel = { expediteur: string; ensemble: string; copieInterne: string; urlSite: string };
 
@@ -115,6 +133,7 @@ export function lireConfiguration(env: Record<string, string | undefined>): Conf
     paramSecretTurnstile: requis('PARAM_SECRET_TURNSTILE'),
     hotesTurnstile: hotes.length ? hotes : undefined,
     courriel: lireConfigurationCourriel(env),
+    coulisses: lireConfigurationCoulisses(env),
   };
 }
 
@@ -182,10 +201,18 @@ export async function creerApplication(config: Configuration, injections: Inject
   };
 
   const journal = injections.journal ?? ((e: Record<string, unknown>) => console.log(JSON.stringify(e)));
-  const notifications = config.courriel
+  const envoyer = config.courriel && (injections.envoyeur ?? creerEnvoyeurSes(new SESv2Client({}), { expediteur: config.courriel.expediteur, ensemble: config.courriel.ensemble, maintenant }));
+  // Sans e-mail, pas d'invitation possible : les Coulisses restent fermées plutôt qu'à moitié ouvertes.
+  const coulisses = config.coulisses && envoyer && {
+    magasin: new MagasinDynamoDB(creerClientDocument({}), config.nomTable),
+    portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
+    urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
+    inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
+  };
+  const notifications = config.courriel && envoyer
     ? creerNotifications({
         stockage, maintenant, journal, secretJeton: secrets.jeton, config: { copieInterne: config.courriel.copieInterne, urlSite: config.courriel.urlSite },
-        envoyer: injections.envoyeur ?? creerEnvoyeurSes(new SESv2Client({}), { expediteur: config.courriel.expediteur, ensemble: config.courriel.ensemble, maintenant }),
+        envoyer,
       })
     : undefined;
 
@@ -199,6 +226,7 @@ export async function creerApplication(config: Configuration, injections: Inject
     originesAutorisees: config.originesPubliques,
     originesAdministration: config.originesAdministration,
     journal,
+    ...(coulisses ? { coulisses, originesCoulisses: [config.coulisses!.url] } : {}),
     ...(injections.observation ?? {}),
   });
 }

@@ -9,7 +9,7 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0003 | Hébergement de la plateforme candidat : Cloudflare devant, AWS derrière | 27 octobre 2026 | Acceptée — résumé dans `0003-hebergement-plateforme.md` |
 | 0004 | Organisation du dépôt et stack de l'étape 1 | 2 novembre 2026 | Acceptée le 3 novembre 2026 |
 | 0005 | Authentification de l'administration au 17 novembre | 2 novembre 2026 | Acceptée le 3 novembre 2026 |
-| 0006 | Session et connexion des Coulisses avec Cognito | lot 7 | À rédiger |
+| 0006 | Session et connexion des Coulisses avec Cognito | — | Remplacée par 0018 |
 | 0007 | Page d'accueil : code externalisé, polices auto-hébergées, CSP stricte | 31 octobre 2026 | Acceptée, dans la pull request n° 2 sous le numéro 0003 : renumérotée au lot 0 |
 | 0008 | Préproduction provisoire dans le compte de production | 3 novembre 2026 | Acceptée le 3 novembre 2026, jusqu'à la création du compte `horsfiltre-preprod` |
 | 0009 | Nouvelle direction du site : un objet animé par page | 31 décembre 2026 | Proposée |
@@ -21,5 +21,6 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0015 | Piloter : où l'on perd du monde, et une seule chose à faire | 1er janvier 2027 | Acceptée |
 | 0016 | Montrer de vraies heures sur l'accueil | 1er janvier 2027 | Acceptée |
 | 0017 | Relecture complète du 1er janvier 2027 | 1er janvier 2027 | Acceptée |
+| 0018 | Les Coulisses, un noyau et des modules | 1er janvier 2027 | Proposée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.

@@ -1,0 +1,56 @@
+// Côté équipe : ouvrir, renvoyer, suspendre, rouvrir un accès aux Coulisses.
+import { FORMAT_EMAIL_SIMPLE, nettoyerEmail, nettoyerPrenom } from './saisie.mts';
+import { Candidats, Sessions, type Candidat } from './candidats.mts';
+import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
+import type { DependancesCoulisses } from './noyau.mts';
+
+const vue = (c: Candidat) => c;
+const auditer = (c: Contexte, action: string, cible: string) => c.deps.journal?.({ niveau: 'info', evenement: 'admin_action', action, acteur: c.req.identite?.sub, cible });
+const route = (methode: string, fin: string, nom: string, traiter: (c: Contexte, d: DependancesCoulisses) => Promise<Reponse>): Route => ({
+  methode, motif: new RegExp(`^/v1/admin/${fin}$`), nom, admin: true,
+  traiter: async (c) => (c.deps.coulisses ? traiter(c, c.deps.coulisses) : probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.')),
+});
+const introuvable = () => probleme(404, 'ressource_introuvable', 'Ressource introuvable.');
+
+/** L'e-mail d'abord, la date ensuite : « invité le » veut dire que le message est vraiment parti. */
+async function inviter(c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Reponse> {
+  await d.portier.inviter(candidat.email);
+  if (!(await d.inviter(candidat))) return probleme(502, 'courriel_non_envoye', 'L’accès est prêt, mais l’e-mail n’est pas parti. Réessayez dans un instant.');
+  const apres = await new Candidats(d.magasin).modifier(candidat.id, { inviteLe: c.maintenant.toISOString() });
+  auditer(c, 'acces_invite', candidat.id);
+  return json(200, vue(apres!));
+}
+
+export const ROUTES_ADMIN_COULISSES: Route[] = [
+  route('GET', 'candidats', 'admin_candidats', async (_c, d) => json(200, (await new Candidats(d.magasin).lister()).sort((a, b) => b.creeLe.localeCompare(a.creeLe)).map(vue))),
+  route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
+    const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
+    const o = (corps.valeur ?? {}) as Record<string, unknown>, id = typeof o.reservationId === 'string' ? o.reservationId : '';
+    const r = new RegExp(`^${ID}$`).test(id) ? await c.deps.stockage.lireReservation(id) : undefined;
+    if (!r) return introuvable();
+    if (r.issue !== 'accompagne') return probleme(409, 'pas_encore_accepte', 'Dites d’abord oui à cette personne.');
+    const prenom = nettoyerPrenom(o.prenom ?? r.prenom), email = nettoyerEmail(o.email ?? r.email);
+    const erreurs = { ...(prenom ? {} : { prenom: 'Indiquez son prénom.' }), ...(email && FORMAT_EMAIL_SIMPLE.test(email) ? {} : { email: 'Cette adresse n’a pas l’air juste.' }) };
+    if (!prenom || !email || Object.keys(erreurs).length) return probleme(422, 'donnees_invalides', 'Une information est à corriger.', { erreurs });
+    const cree = await new Candidats(d.magasin).creer(r, { prenom, email }, c.maintenant);
+    if (cree === 'email_pris') return probleme(409, 'email_pris', 'Cette adresse a déjà un accès aux Coulisses.');
+    // Un double appui ne renvoie pas un second message.
+    return cree.candidat.inviteLe ? json(200, vue(cree.candidat)) : inviter(c, d, cree.candidat);
+  }),
+  route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {
+    const [id, geste] = c.parametres as [string, string], candidats = new Candidats(d.magasin), f = await candidats.lire(id);
+    if (!f) return introuvable();
+    if (geste === 'invitation') return f.valeur.etat === 'suspendu' ? probleme(409, 'acces_suspendu', 'Rouvrez d’abord son accès.') : inviter(c, d, f.valeur);
+    if (geste === 'suspension') {
+      const apres = await candidats.modifier(id, { etat: 'suspendu' }); // le verrou d'abord, les appareils ensuite
+      await new Sessions(d.magasin).fermerToutes(id);
+      await d.portier.suspendre(f.valeur.email);
+      auditer(c, 'acces_suspendu', id);
+      return json(200, vue(apres!));
+    }
+    await d.portier.rouvrir(f.valeur.email);
+    const apres = await candidats.modifier(id, { etat: f.valeur.premiereVisite ? 'actif' : 'invite' });
+    auditer(c, 'acces_rouvert', id);
+    return json(200, vue(apres!));
+  }),
+];

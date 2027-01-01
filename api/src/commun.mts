@@ -1,5 +1,6 @@
 // Socle commun aux routes publiques (http.mts) et d'administration (admin.mts) : types, réponses, erreurs, CORS.
 import { ErreurMetier, type Reservation, type Stockage } from '../../shared/src/index.mts';
+import type { DependancesCoulisses } from './coulisses/noyau.mts';
 import type { Sante } from './pilotage.mts';
 import type { Mesure } from './posthog.mts';
 import type { VerificationTurnstile } from './turnstile.mts';
@@ -34,6 +35,9 @@ export type DependancesHttp = {
   originesAutorisees: readonly string[];
   /** Origines autorisées pour les routes d'administration, par exemple `https://admin.horsfiltre.fr`. */
   originesAdministration?: readonly string[];
+  /** Les Coulisses. Absentes tant que l'infrastructure n'est pas prête : leurs routes répondent alors 404. */
+  coulisses?: DependancesCoulisses;
+  originesCoulisses?: readonly string[];
   /** Branchés sur l'envoi des e-mails au lot 6c. Une erreur ici ne fait jamais échouer la requête. */
   /** `origine` : le site sur lequel la personne a réservé (jamais une origine non autorisée) ; les liens de l'e-mail y reviennent. */
   apresReservation?: (evt: { reservation: Reservation; jeton: string; origine?: string }) => Promise<void>;
@@ -115,7 +119,7 @@ export function enTetesCors(origine: string | undefined, autorisees: readonly st
 // ------------------------------------------------------------------------------------------------ routes
 
 export type Contexte = { deps: DependancesHttp; req: Requete; parametres: string[]; maintenant: Date };
-export type Route = { methode: string; motif: RegExp; nom: string; /** Réservée aux membres du groupe des administrateurs. */ admin?: boolean; traiter: (c: Contexte) => Promise<Reponse> };
+export type Route = { methode: string; motif: RegExp; nom: string; /** Réservée aux membres du groupe des administrateurs. */ admin?: boolean; /** Appelée par les Coulisses, avec un cookie de session. */ coulisses?: boolean; traiter: (c: Contexte) => Promise<Reponse> };
 
 export function lireJson(req: Requete): { ok: true; valeur: unknown } | { ok: false; reponse: Reponse } {
   if (!(req.entetes['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
