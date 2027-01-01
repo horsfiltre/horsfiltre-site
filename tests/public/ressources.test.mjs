@@ -73,3 +73,11 @@ test('ressources : une vraie page d’erreur existe, et chaque page sait redeman
   for (const f of tous.filter((x) => x.endsWith('.html'))) assert.match(readFileSync(f, 'utf8'), /\/assets\/js\/mise-en-forme\.js/, url(f));
   assert.ok(existants.has('/assets/js/mise-en-forme.js'));
 });
+
+// Sur iPhone, une page peut être affichée en plus petit si quelque chose dépasse, même un instant. Agrandir reste toujours possible.
+test('téléphone : aucune page ne peut être rétrécie d’elle-même, et chacune peut être agrandie', () => {
+  for (const f of tous.filter((x) => x.endsWith('.html'))) {
+    const v = /<meta name="viewport" content="([^"]*)"/.exec(readFileSync(f, 'utf8'))?.[1] ?? '';
+    assert.match(v, /minimum-scale=1\b/, url(f)); assert.doesNotMatch(v, /maximum-scale|user-scalable/, url(f));
+  }
+});
