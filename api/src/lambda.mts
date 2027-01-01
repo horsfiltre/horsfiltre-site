@@ -12,6 +12,8 @@ import { creerGestionnaire } from './http.mts';
 import { creerEnvoyeurSes, type Envoyeur } from './courriel.mts';
 import { motifErreur } from './motif-erreur.mts';
 import { creerNotifications } from './notifications.mts';
+import { envoyerBilan } from './bilans.mts';
+import { creerObservation } from './observation.mts';
 import { executerRappels } from './rappels.mts';
 import { adresseVisiteur } from './reseau.mts';
 import { traiterRetour } from './retours.mts';
@@ -158,6 +160,8 @@ export type Injections = {
   journal?: (evenement: Record<string, unknown>) => void;
   /** Remplace l'envoi réel par SES (essais). */
   envoyeur?: Envoyeur;
+  /** La mesure d'audience et la surveillance, pour Pilotage. */
+  observation?: Pick<DependancesHttp, 'mesure' | 'sante'>;
 };
 
 /** Construit le gestionnaire : lit les secrets, branche le stockage et la vérification Turnstile. */
@@ -195,6 +199,7 @@ export async function creerApplication(config: Configuration, injections: Inject
     originesAutorisees: config.originesPubliques,
     originesAdministration: config.originesAdministration,
     journal,
+    ...(injections.observation ?? {}),
   });
 }
 
@@ -225,7 +230,8 @@ export function creerHandler(initialiser: () => Promise<(req: Requete) => Promis
   };
 }
 
-export const handler = creerHandler(() => creerApplication(lireConfiguration(process.env)));
+const observer = () => creerObservation(process.env, { ssm: () => new SSMClient({}), document: () => creerClientDocument({}) });
+export const handler = creerHandler(() => creerApplication(lireConfiguration(process.env), { observation: observer() }));
 
 // ------------------------------------------------------------------------------------------------ rappels et retours (hors API)
 
@@ -254,7 +260,16 @@ export const handlerRappels = tache<unknown, unknown>(async () => {
   const secret = (await lireSecretJeton(new SSMClient({}) as unknown as ClientParametres, nomSecret));
   const stockage = new StockageDynamoDB(creerClientDocument({}), nomTable);
   const envoyer = creerEnvoyeurSes(new SESv2Client({}), { expediteur: courriel.expediteur, ensemble: courriel.ensemble });
-  return async () => executerRappels({ stockage, envoyer, secretJeton: secret, urlSite: courriel.urlSite, maintenant: () => new Date(), journal: journalConsole });
+  const urlAdministration = process.env.URL_ADMINISTRATION?.trim(), observation = observer();
+  return async () => {
+    const rappels = await executerRappels({ stockage, envoyer, secretJeton: secret, urlSite: courriel.urlSite, maintenant: () => new Date(), journal: journalConsole });
+    // Après les rappels, et à part : un bilan raté ne doit jamais empêcher quelqu'un de recevoir son rappel.
+    if (urlAdministration) {
+      await envoyerBilan({ stockage, envoyer, destinataire: courriel.copieInterne, urlAdministration, maintenant: () => new Date(), journal: journalConsole, ...observation })
+        .catch((e: unknown) => journalConsole({ niveau: 'erreur', evenement: 'courriel_echec', type: 'bilan', ...motifErreur(e) }));
+    }
+    return rappels;
+  };
 });
 
 /** À chaque retour de SES (rebond, plainte), par EventBridge. */

@@ -19,6 +19,7 @@ import {
   type Reservation,
 } from '../../shared/src/index.mts';
 import { listerATraiter } from './a-traiter.mts';
+import { lirePilotage } from './pilotage.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
 import { ENTETES_COMMUNS, FORMAT_DATE, ID, depuisErreurMetier, json, lireJson, prevenir, probleme, type Contexte, type Reponse, type Requete, type Route } from './commun.mts';
 
@@ -347,6 +348,14 @@ export const ROUTES_ADMIN: Route[] = [
     });
     auditer(c, issue !== undefined ? 'issue_notee' : 'suivi_note', notee.id);
     return json(200, vueReservation(notee, c.maintenant));
+  }),
+
+  route('GET', chemin('pilotage'), 'admin_pilotage', async (c) => {
+    const [pilotage, sante] = await Promise.all([
+      lirePilotage({ stockage: c.deps.stockage, mesure: c.deps.mesure, ...(c.deps.journal ? { journal: c.deps.journal } : {}) }, c.maintenant),
+      c.deps.sante?.().catch((e: unknown) => { c.deps.journal?.({ niveau: 'erreur', evenement: 'sante_illisible', erreur: e instanceof Error ? e.name : 'inconnue' }); return undefined; }),
+    ]);
+    return json(200, { ...pilotage, sante: sante ?? null });
   }),
 
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {

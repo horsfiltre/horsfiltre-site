@@ -70,18 +70,18 @@ resource "aws_iam_role_policy" "rappels" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       { Sid = "Journaux", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.rappels[0].arn}:*" },
       {
-        # Lire (accompagnants, adresses injoignables, réservations par l'index des horaires) et réclamer un rappel (une écriture).
+        # Lire (accompagnants, adresses injoignables, réservations par l'index des horaires) et réclamer un rappel ou un bilan (une écriture).
         Sid      = "Table"
         Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"]
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
         Resource = [var.arn_table, "${var.arn_table}/index/*"]
       },
       { Sid = "SecretDesLiens", Effect = "Allow", Action = ["ssm:GetParameters"], Resource = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.courant.account_id}:parameter${var.param_secret_jeton}"] },
       { Sid = "Envoyer", Effect = "Allow", Action = ["ses:SendRawEmail"], Resource = local.arn_ses, Condition = { StringEquals = { "ses:FromAddress" = var.courriel.expediteur } } },
-    ]
+    ], local.droits_observation)
   })
 }
 
@@ -100,7 +100,7 @@ resource "aws_lambda_function" "rappels" {
   timeout          = 60
 
   environment {
-    variables = merge({ TABLE_NAME = var.nom_table, PARAM_SECRET_JETON = var.param_secret_jeton }, local.variables_courriel)
+    variables = merge({ TABLE_NAME = var.nom_table, PARAM_SECRET_JETON = var.param_secret_jeton }, local.variables_courriel, local.variables_observation)
   }
 
   logging_config {

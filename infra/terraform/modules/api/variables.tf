@@ -124,3 +124,14 @@ variable "courriel" {
     error_message = "courriel.expediteur doit être une adresse du domaine courriel.domaine (par exemple contact@horsfiltre.fr pour horsfiltre.fr)."
   }
 }
+
+variable "observation" {
+  description = "Ce que lit Pilotage : la mesure d'audience (clé créée à la main, en lecture seule) et la mémoire de la surveillance. `null` : Pilotage dit que la mesure n'est pas branchée."
+  type = object({
+    param_cle_mesure   = string
+    projet_mesure      = string
+    table_surveillance = string
+    url_administration = string
+  })
+  default = null
+}

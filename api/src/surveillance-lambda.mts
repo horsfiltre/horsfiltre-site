@@ -2,11 +2,11 @@
 // elle ne peut ni lire une réservation, ni écrire dans la table de la plateforme.
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
-import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { creerEnvoyeurSes } from './courriel.mts';
 import { motifErreur } from './motif-erreur.mts';
 import { creerClientDocument } from './stockage-dynamodb.mts';
-import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type Hebergeur } from './surveillance.mts';
+import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type Hebergeur, type PanneFinie } from './surveillance.mts';
 
 const CLE_ALERTE = 'horsfiltre-production';
 
@@ -77,6 +77,14 @@ async function initialiser(): Promise<DependancesSurveillance> {
     verifier: () => Promise.all(cibles(c.urlSite, c.urlApi).map((x) => verifierCible(x))),
     lireEtat: async () => ((await document.send(new GetCommand({ TableName: c.table, Key: { id: 'production' }, ConsistentRead: true }))).Item?.etat as Etat | undefined) ?? { panne: false },
     ecrireEtat: async (etat) => { await document.send(new PutCommand({ TableName: c.table, Item: { id: 'production', etat } })); },
+    noterPassage: async (vuLe, panne) => {
+      const cle = { id: 'passages' };
+      const avant = panne ? ((await document.send(new GetCommand({ TableName: c.table, Key: cle, ConsistentRead: true }))).Item?.pannes as PanneFinie[] | undefined) ?? [] : undefined;
+      await document.send(new UpdateCommand({
+        TableName: c.table, Key: cle, UpdateExpression: panne ? 'SET vuLe = :v, #m = :m, pannes = :p' : 'SET vuLe = :v, #m = :m', ExpressionAttributeNames: { '#m': 'mode' },
+        ExpressionAttributeValues: { ':v': vuLe, ':m': c.mode, ...(panne ? { ':p': [panne, ...avant!].slice(0, 20) } : {}) },
+      }));
+    },
     ...ilert,
     ...(c.cloudflare ? { hebergeur: creerHebergeur({ compte: c.cloudflare.compte, projet: c.cloudflare.projet, jeton: secret(c.cloudflare.paramJeton) }) } : {}),
     envoyer: creerEnvoyeurSes(new SESv2Client({}), { expediteur: c.expediteur, ensemble: c.ensemble }),

@@ -70,6 +70,14 @@ module "api" {
     arn_alertes   = module.courriel.sujet_alertes_arn
   }
 
+  # Pilotage et les deux bilans de la semaine (ADR-0015).
+  observation = {
+    param_cle_mesure   = "/horsfiltre/prod/posthog-lecture"
+    projet_mesure      = "428754"
+    table_surveillance = "horsfiltre-surveillance"
+    url_administration = "https://${local.administration}"
+  }
+
   domaine = {
     nom               = "api.${local.site}"
     certificat_valide = local.certificat_api_valide

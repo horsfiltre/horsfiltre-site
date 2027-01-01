@@ -139,13 +139,14 @@ jobs:
           if [ "$ACTION" = "appliquer" ]; then options+=(--attendu "$EMPREINTE"); fi
           terraform show -json "$RUNNER_TEMP/prod.tfplan" | node "$GITHUB_WORKSPACE/scripts/resume-plan.mjs" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Les clés ilert passent une seule fois par les secrets de l'environnement GitHub, le temps d'être rangées dans AWS.
+      # Les clés d'ilert et de PostHog passent une seule fois par les secrets de l'environnement GitHub, le temps d'être rangées dans AWS.
       # L'équipe les retire ensuite de GitHub : AWS reste leur seul domicile.
-      - name: Ranger les clés ilert
+      - name: Ranger les clés ilert et PostHog
         if: inputs.action == 'appliquer'
         env:
           CLE_ALARME: ${{ secrets.ILERT_CLE_ALARME }}
           CLE_BATTEMENT: ${{ secrets.ILERT_CLE_BATTEMENT }}
+          CLE_MESURE: ${{ secrets.POSTHOG_CLE_LECTURE }}
         run: |
           ranger() {
             if [ -z "$2" ]; then
@@ -159,6 +160,7 @@ jobs:
           }
           ranger /horsfiltre/prod/ilert-alarme "$CLE_ALARME"
           ranger /horsfiltre/prod/ilert-battement "$CLE_BATTEMENT"
+          ranger /horsfiltre/prod/posthog-lecture "$CLE_MESURE"
 
       - name: Appliquer
         if: inputs.action == 'appliquer'
