@@ -19,9 +19,11 @@ const LOIN_MS = 10 * 864e5;
  */
 export function choisirDeux(liste) {
   const libres = liste.filter((c) => c.disponible).sort((a, b) => a.debut.localeCompare(b.debut));
-  const [un] = libres;
+  // Minuit est une heure réservable si l'équipe l'ouvre, mais pas celle que l'on met en avant, sauf s'il n'y a rien d'autre.
+  const jour = libres.filter((c) => { const h = enParis(new Date(c.debut)).heure; return h >= 7 && h < 23; }), montrables = jour.length ? jour : libres;
+  const [un] = montrables;
   if (!un) return { heures: [], autres: 0 };
-  const d = new Date(un.debut), ailleurs = libres.filter((c) => cleJour(new Date(c.debut)) !== cleJour(d)), proches = ailleurs.filter((c) => new Date(c.debut) - d <= LOIN_MS);
+  const d = new Date(un.debut), ailleurs = montrables.filter((c) => cleJour(new Date(c.debut)) !== cleJour(d)), proches = ailleurs.filter((c) => new Date(c.debut) - d <= LOIN_MS);
   const deux = proches.find((c) => moment(new Date(c.debut)) !== moment(d)) ?? proches.find((c) => fin(new Date(c.debut)) !== fin(d)) ?? ailleurs[0];
   const heures = deux ? [un, deux] : [un];
   return { heures, autres: new Set(libres.map((c) => c.debut)).size - heures.length };

@@ -43,3 +43,9 @@ test('plus jamais de créneau inventé : aucune page publique n’en montre, et 
   }
   assert.ok(existsSync('public/assets/js/prochaines-heures.js'));
 });
+
+test('minuit n’est pas mis en avant, sauf s’il n’y a rien d’autre', () => {
+  const soir = c('2027-01-01T19:00:00Z'), minuit = c('2027-01-02T23:00:00Z'), samedi = c('2027-01-16T10:00:00Z');
+  assert.deepEqual(ids([soir, minuit, samedi]), [soir.id, samedi.id]); assert.equal(choisirDeux([soir, minuit, samedi]).autres, 1);
+  assert.deepEqual(ids([minuit]), [minuit.id]);
+});

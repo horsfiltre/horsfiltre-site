@@ -1,3 +1,7 @@
 /* /mesure/ : une page à lire, en plus de la feuille de la page Prix. */
 #haut { padding-top: 96px; } .txt { text-align: left; max-width: 680px; margin: 0 auto; padding: 44px 22px; } .txt + .txt { border-top: 1px solid #e4e4ea; }
 .txt h2 { font-size: clamp(28px, 4vw, 36px); margin-bottom: 14px; } .txt p { margin-top: 10px; color: #55555b; } .txt p a { color: #1F5C94; text-decoration: underline; text-underline-offset: 3px; } .txt .mesure-info { text-align: left !important; padding: 8px 0 0 !important; font-size: 16px !important; } .mesure-info span { display: block; } .mesure-info button { margin-left: -6px; margin-right: 14px; }
+/* La page introuvable */
+#haut .a { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 30px; }
+#haut .a a { display: grid; place-items: center; min-height: 48px; padding: 0 24px; border-radius: 24px; background: #1F5C94; color: #fff; font-weight: 500; text-decoration: none; }
+#haut .a a + a { background: #e4edf6; color: #1F5C94; }

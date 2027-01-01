@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-// Cloudflare Pages répond à un fichier inconnu par la page d'accueil, avec le statut 200. Une police, une icône ou un script qui
-// manque ne produit donc aucune erreur 404 : le navigateur reçoit du HTML et échoue en silence. Ce test relit les pages et refuse
+// Une police, une icône ou un script qui manque échoue en silence chez le visiteur. Ce test relit les pages et refuse
 // toute ressource locale qui n'existerait pas dans le dépôt.
 
 const RACINE = 'public';
@@ -66,4 +65,11 @@ test('ressources : une police déclarée dans une feuille de style est aussi pr�
   const licence = readFileSync('public/fonts/LICENCES-POLICES.txt', 'utf8');
   const nomsDeFichiers = tous.filter((f) => f.startsWith('public/fonts/') && f.endsWith('.woff2')).map((f) => f.split('/').pop());
   for (const nom of nomsDeFichiers) assert.ok(licence.includes(`Fichier : ${nom}`), `${nom} est publiée sans entrée dans LICENCES-POLICES.txt`);
+});
+
+// Sans 404.html, Cloudflare Pages répond par la page d'accueil, en 200 : le navigateur garde alors du HTML à la place d'une feuille de style.
+test('ressources : une vraie page d’erreur existe, et chaque page sait redemander sa mise en forme', () => {
+  assert.ok(existants.has('/404.html'));
+  for (const f of tous.filter((x) => x.endsWith('.html'))) assert.match(readFileSync(f, 'utf8'), /\/assets\/js\/mise-en-forme\.js/, url(f));
+  assert.ok(existants.has('/assets/js/mise-en-forme.js'));
 });
