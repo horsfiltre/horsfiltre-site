@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { casesVides, entier, expliquer, extraire, faire, pourcents } from '../js/latex.js';
-import { cases, comparer, faceALoffre } from '../js/page.js';
+import { bilan, lireAnalyse, verifier } from '../js/offre.js';
+import { cases, comparer } from '../js/page.js';
 import { ligneDuMot } from '../../admin/js/atelier.js';
 
 const cv = (...l) => ['\\documentclass{article}', '\\begin{document}', ...l, '\\end{document}'].join('\n');
@@ -34,9 +35,21 @@ test('comparer : seuls les mots changés, et chaque endroit une fois', () => {
   assert.deepEqual(r.lieux[0], { debut: 'Coordination de', avant: 'douze', apres: 'quinze', fin: 'bénévoles pendant' });
   assert.equal(comparer(mots('A B'), mots('A B')).endroits, 0);
 });
-test('face à l’offre : accents, pluriels et sigles se retrouvent, le blabla est écarté, rien n’est inventé', () => {
-  const r = faceALoffre('Alternance. Vous suivez les budgets et les plannings, avec Excel. Vous rejoignez une équipe dynamique. SQL est un plus.', mots('Suivi du budget, planning partagé, SQL'));
-  assert.deepEqual(r.presents.sort(), ['SQL', 'budgets', 'plannings']); assert.deepEqual(r.absents, ['Excel']); assert.deepEqual(r.marques.map((m) => m.t).sort(), ['SQL', 'budget,', 'planning']);
+const OFFRE = 'Vous coordonnez les bénévoles et suivez le budget. Maîtrise d’Excel exigée. Permis B apprécié.', CLAUDE = JSON.stringify({ offre: [
+  { demande: 'Permis B', mots: 'Permis B apprécié', poids: 'plus', preuve: null, question: 'Avez-vous le permis B ?' },
+  { demande: 'Coordonner des bénévoles', mots: 'vous coordonnez les bénévoles', poids: 'indispensable', preuve: 'Coordination de douze bénévoles pendant trois campagnes', question: null },
+  { demande: 'Excel', mots: 'Maîtrise d’Excel exigée', poids: 'indispensable', preuve: 'Excel', question: null },
+  { demande: 'Parler allemand', mots: 'Allemand courant', poids: 'indispensable', preuve: 'Coordination de douze bénévoles', question: null },
+  { demande: 'Suivre un budget', mots: 'suivez le budget', poids: 'souhaite', preuve: 'Gestion d’un budget de 40 000 euros', question: null }] });
+test('face à l’offre : la lecture de Claude est retrouvée dans sa réponse, et jamais devinée', () => {
+  assert.equal(lireAnalyse(`Voici.\n\`\`\`latex\n${cv('Lina')}\n\`\`\`\n\`\`\`json\n${CLAUDE}\n\`\`\`\nVoilà {fin}`).length, 5);
+  for (const mauvais of ['', cv('Lina'), '{"offre":[{"demande":', '{"offre":[]}', '{"offre":[{"demande":"x"}]}', '{"offre":[null,3,"x"]}']) assert.equal(lireAnalyse(mauvais), null);
+});
+test('face à l’offre : on vérifie derrière Claude, une demande ou une preuve inventée ne passe pas', () => {
+  const r = verifier(lireAnalyse(CLAUDE), OFFRE, mots('Coordination de douze bénévoles pendant trois campagnes, avec Excel'));
+  assert.deepEqual(r.map((x) => [x.demande, Boolean(x.preuve)]), [['Coordonner des bénévoles', true], ['Excel', false], ['Suivre un budget', false], ['Permis B', false]], 'l’allemand n’est pas dans l’offre : écarté');
+  assert.equal(r[0].marques.length, 7); assert.match(r[1].question, /excel/i, 'un mot seul n’est pas une preuve : on pose la question'); assert.equal(r[3].question, 'Avez-vous le permis B ?');
+  assert.equal(bilan(r), 'Une demande indispensable est sans preuve.'); assert.equal(bilan(r.filter((x) => x.demande !== 'Excel')), '1 demande sur 3 a sa preuve.');
 });
 test('atelier : un mot de la page mène à sa ligne, même s’il apparaît deux fois', () => {
   const code = cv('\\item Accueil des clients, deux étés', '\\item Relance des \\textbf{clients}, chaque lundi'), p = mots('Accueil des clients, deux étés Relance des clients, chaque lundi');

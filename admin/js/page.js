@@ -48,7 +48,6 @@ export async function lire(base64) {
 
 // ------------------------------------------------------------------------------------------------ ce que la page dit
 
-const nu = (t) => simple(t).replace(/^[^a-z0-9+#]+|[^a-z0-9+#]+$/g, '');
 /** Ce qui change entre deux pages, au mot près : les mots neufs, les mots partis, et chaque endroit, avec deux mots autour pour s'y retrouver. */
 export function comparer(avant, apres) {
   const a = avant.mots, b = apres.mots, A = a.map((m) => m.t), B = b.map((m) => m.t); let d = 0, fa = A.length, fb = B.length;
@@ -64,27 +63,6 @@ export function comparer(avant, apres) {
     lieu.j = d + j;
   }
   return { neufs, partis, endroits: lieux.length, lieux: lieux.map((x) => ({ debut: x.debut, avant: x.avant.join(' '), apres: x.apres.join(' '), fin: B.slice(x.j, x.j + 2).join(' ') })) };
-}
-const COURANTS = new Set(('avec dans pour vous votre vos nous notre nos leur leurs elle elles sont etre avoir cette ces celui ceux comme plus moins tres bien tout tous toute toutes sera serez seront aura aurez etes sommes ainsi afin chez entre sous sans vers lors selon aussi autre autres meme dont donc mais quand quel quelle quels quelles parmi depuis pendant apres avant jusqu chaque plusieurs notamment etc '
-  + 'poste postes offre offres emploi entreprise entreprises societe groupe mission missions profil candidat candidate candidats candidature candidatures recherche recherchons recherchez rejoindre rejoignez rejoint contrat alternance alternant alternante apprentissage stage stagiaire apprenti rythme duree semaine semaines mois annee annees jour jours temps plein partiel date debut lieu salaire remuneration avantages tickets restaurant mutuelle teletravail prevoyance environ minimum bonne bonnes bon bons forte fort solide capacite aisance appreciee apprecie souhaite souhaitee requis requise idealement type niveau formation diplome ecole bac master licence preparez preparation '
-  + 'principales principale principaux responsabilites savoir faire faites aimez envie sens esprit equipe equipes integrer integrerez participer participerez participez assurer assurerez charge chargee travail travailler travaillez experience experiences premiere premier connaissance connaissances maitrise maitriser logiciel logiciels passion passionne dynamique motive motivee rigueur rigoureux autonome autonomie curieux curieuse organise organisee description propos postuler postulez france paris lyon').split(' '));
-const racine = (m) => m.replace(/(?:ations?|ements?|euses?|rices?|eurs?|ees?|es|er|ez|ir|s|e|x)$/, '');
-/** Deux formes du même mot : « projets » et « projet », « coordonner » et « coordination ». */
-const pareil = (a, b) => a === b || (a.length > 4 && b.length > 4 && (() => { const x = racine(a), y = racine(b), n = Math.min(x.length, y.length); return n >= 4 && (x === y || (n >= 6 && x.slice(0, n) === y.slice(0, n))); })());
-/** Ce que l'offre demande, et ce que la page en montre. Des mots comptés, jamais un avis. */
-export function faceALoffre(offre, page) {
-  const vus = new Map();
-  for (const { 0: brut, index } of offre.matchAll(/[\p{L}\p{N}][\p{L}\p{N}+#]*/gu)) {
-    const m = nu(brut), sigle = /^(?=.*\p{Lu})[\p{Lu}\d+#]{2,6}$/u.test(brut); if (/^\d+$/.test(m) || COURANTS.has(m) || (m.length < 5 && !sigle)) continue;
-    const deja = [...vus.keys()].find((k) => pareil(k, m)); if (deja) { vus.get(deja).n++; continue; }
-    // Un nom propre garde sa majuscule : Excel, Canva. Le premier mot d'une phrase, non.
-    const propre = /^\p{Lu}/u.test(brut) && /[\p{L},;(/] ?$/u.test(offre.slice(Math.max(0, index - 2), index));
-    vus.set(m, { mot: sigle || propre ? brut : brut.toLocaleLowerCase('fr'), n: 1, sigle });
-  }
-  const sur = page.mots.flatMap((m) => nu(m.t).split(/[^a-z0-9+#]+/).filter(Boolean).map((t) => [t, m])), presents = [], absents = [], marques = new Set();
-  const tries = [...vus].sort(([, a], [, b]) => (b.n + (b.sigle ? 2 : 0)) - (a.n + (a.sigle ? 2 : 0))).slice(0, 40);
-  for (const [k, x] of tries) { const ici = sur.filter(([t]) => pareil(k, t)); if (ici.length) { presents.push(x.mot); ici.forEach(([, m]) => marques.add(m)); } else if (!/ez$/.test(k)) absents.push(x.mot); }
-  return { presents, absents, marques: [...marques] };
 }
 /** Les cases du modèle restées vides, là où elles sont sur la page. */
 export function cases(page) { const r = []; let dedans = false; for (const m of page.mots) { if (m.t.includes('[')) dedans = true; if (dedans) r.push(m); if (m.t.includes(']')) dedans = false; } return r; }

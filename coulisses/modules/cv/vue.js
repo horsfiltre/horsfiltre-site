@@ -4,7 +4,9 @@ import { ENCRE, drap } from '../../js/etoffe.js';
 import { attendre, calme, vibrer } from '../../js/gestes.js';
 import { casesVides, extraire, faire, pourClaude } from '../../js/latex.js';
 import { depuis } from '../../js/mots.js';
-import { cases, comparer, faceALoffre, feuille, lire, prechauffer, telecharger, vignette } from '../../js/page.js';
+import { bilan as bilanOffre, completer, DEMANDE, demanderLecture, lireAnalyse, verifier } from '../../js/offre.js';
+import { cases, comparer, feuille, lire, prechauffer, telecharger, vignette } from '../../js/page.js';
+import { preuves } from '../../js/preuves.js';
 import { bouton, scene, titre } from '../../js/pieces.js';
 import { rideau } from '../../js/tissage.js';
 
@@ -26,26 +28,35 @@ export const gestes = {
 
 /** Un titre, une phrase, la page, et deux boutons au plus. */
 function cadre(ctx, nom, etoffe = ENCRE) {
-  const etat = h('p', { class: 'etatC', role: 'status' }), lieu = h('div', { class: 'lieu' }), choix = h('div', { class: 'vues', role: 'group', 'aria-label': 'Voir', hidden: true }), plus = h('div', { class: 'plusC' }), bas = h('div', { class: 'bas n2' }), docs = [];
-  const corps = h('div', { class: 'vueA' }, h('h1', { class: 'qui', tabindex: '-1' }, nom), etat, choix, lieu, plus), el = ctx.ouvrir(nom, [drap(etoffe, nom, 'fond'), corps, bas], { enFermant: () => docs.forEach((d) => d.fermer()) });
-  return { el, etat, lieu, choix, plus, corps, bas: (...b) => { bas.replaceChildren(...b); bas.className = `bas n${b.length}`; }, fini: () => !el.isConnected, tenir(x) { docs.push(x.doc ?? x); if (!el.isConnected) docs.at(-1).fermer(); return x; } };
+  const etat = h('p', { class: 'etatC', role: 'status' }), lieu = h('div', { class: 'lieu' }), avant = h('div', { class: 'avantC' }), choix = h('div', { class: 'vues', role: 'group', 'aria-label': 'Voir', hidden: true }), plus = h('div', { class: 'plusC' }), bas = h('div', { class: 'bas n2' }), docs = [];
+  const corps = h('div', { class: 'vueA' }, h('h1', { class: 'qui', tabindex: '-1' }, nom), etat, choix, avant, lieu, plus), el = ctx.ouvrir(nom, [drap(etoffe, nom, 'fond'), corps, bas], { enFermant: () => docs.forEach((d) => d.fermer()) });
+  return { el, etat, avant, lieu, choix, plus, corps, bas: (...b) => { bas.replaceChildren(...b); bas.className = `bas n${b.length}`; }, fini: () => !el.isConnected, tenir(x) { docs.push(x.doc ?? x); if (!el.isConnected) docs.at(-1).fermer(); return x; } };
 }
 /** Plusieurs façons de regarder la même page : chaque vue dit sa phrase, et allume ce dont elle parle. */
-function vues(c, liste) {
-  const l = liste.filter(Boolean), aller = (v) => { vibrer(6); [...c.choix.children].forEach((b, i) => b.setAttribute('aria-pressed', String(l[i] === v))); c.plus.replaceChildren(); v.faire(); };
-  c.choix.replaceChildren(...l.map((v) => h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => aller(v) }, v.nom))); c.choix.hidden = l.length < 2; aller(l[0]);
+function vues(c, liste, premiere) {
+  const l = liste.filter(Boolean), aller = (v) => { vibrer(6); [...c.choix.children].forEach((b, i) => b.setAttribute('aria-pressed', String(l[i] === v))); c.plus.replaceChildren(); c.avant.replaceChildren(); v.faire(); };
+  c.choix.replaceChildren(...l.map((v) => h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => aller(v) }, v.nom))); c.choix.hidden = l.length < 2; aller(premiere ?? l[0]);
 }
 async function page(ctx, empreinte) { const r = await ctx.api('POST', '/lire', { empreinte }), doc = await lire(r.pdf); return { ...r, doc, f: feuille(doc, { nom: 'Votre CV' }) }; }
 const bilan = (doc) => [doc.pages.length > 1 ? `${doc.pages.length} pages` : 'Une page', doc.liens.length ? pluriel(doc.liens.length, 'un lien', 'liens') : null].filter(Boolean).join(', ');
-/** Les mots de l'offre, allumés sur la page ; les absents, en dessous, sans jamais pousser à inventer. */
-function vueOffre(c, doc, f, offre) {
+/** Ce que l'offre demande, et la phrase du CV qui le prouve. Sans lecture de l'offre, on propose de la demander à Claude. */
+function vueOffre(ctx, c, { doc, f, code, analyse, offre, cible, d, relire }) {
   if (!offre?.trim()) return null;
-  const r = faceALoffre(offre, doc); if (r.presents.length + r.absents.length < 4) return null;
   return { nom: 'Face à l’offre', faire() {
-    c.etat.textContent = r.presents.length ? `${pluriel(r.presents.length, 'Un mot', 'mots')} de l’offre ${r.presents.length > 1 ? 'sont' : 'est'} sur votre CV.` : 'Aucun mot de l’offre n’est sur votre CV.'; f.allumer(r.marques, false);
-    if (r.absents.length) c.plus.append(h('h2', {}, 'Dans l’offre, pas sur la page'), h('ul', { class: 'motsO' }, r.absents.slice(0, 10).map((m) => h('li', {}, m))), h('p', {}, 'Si l’un d’eux est vrai pour vous, il mérite sa place. Sinon, laissez-le.'));
+    const l = analyse && verifier(analyse, offre, doc);
+    if (l?.length) {
+      const k = `reponses:${cible?.candidatureId}`, garde = ctx.memoire.lire(k) ?? {};
+      const p = preuves({ liste: l, f, garde, ...(code && cible ? { repondre: async (r) => { ctx.memoire.ecrire(k, garde); if (await copier(completer(code, offre, r))) { ctx.dire('Copié, avec vos réponses. Collez dans Claude.'); attendreReponse(ctx, c, cible, d); } else ctx.dire('Votre navigateur a refusé la copie.'); } } : {}) });
+      c.etat.textContent = bilanOffre(l); c.avant.replaceChildren(p.el); p.montrer(); return;
+    }
+    f.allumer(null); c.etat.textContent = 'Claude lit l’offre comme un recruteur, et cherche vos preuves.';
+    if (!code) { c.plus.append(h('p', {}, `${ctx.moi.accompagnant} s’en occupe avec vous.`)); return; }
+    const un = bouton('Lui demander', async () => { if (!await copier(demanderLecture(code, offre))) { ctx.dire('Votre navigateur a refusé la copie.'); return; } ctx.dire('Copié. Collez dans Claude, puis rapportez sa réponse.'); un.replaceWith(bouton('Coller sa réponse', async () => { const t = await presse(), a = t && lireAnalyse(t); if (a) relire(a); else ctx.dire('Copiez d’abord toute la réponse de Claude.'); })); });
+    c.plus.append(un);
   } };
 }
+/** Après « copier » : le bouton du bas devient celui qui rapporte la réponse. */
+function attendreReponse(ctx, c, cible, d) { c.bas(bouton('Coller sa réponse', async () => { const t = await presse(); if (t?.trim()) { ctx.fermer(); lancer(ctx, t, cible, d); } else ctx.dire('Copiez d’abord la réponse de Claude.'); })); }
 async function copier(texte) { try { await navigator.clipboard.writeText(texte); return true; } catch { return false; } }
 /** Lire le presse-papiers demande un geste ; certains navigateurs refusent : on tape alors à la main. */
 async function presse() { try { return await navigator.clipboard.readText(); } catch { return null; } }
@@ -68,7 +79,7 @@ function preparer(ctx, d, o) {
   }
   un.addEventListener('click', async () => {
     const t = (offre?.value ?? o.offre ?? '').trim(); if (offre && !t) { offre.focus(); ctx.dire('Il manque le texte de l’offre.'); return; }
-    if (!await copier([paquet.consignes, `MON CV, EN LATEX\n${paquet.base}`, t ? `L’OFFRE\n${t}` : ''].filter(Boolean).join('\n\n'))) { ctx.dire('Votre navigateur a refusé la copie. Réessayez.'); return; }
+    if (!await copier([paquet.consignes, t ? DEMANDE : '', `MON CV, EN LATEX\n${paquet.base}`, t ? `L’OFFRE\n${t}` : ''].filter(Boolean).join('\n\n'))) { ctx.dire('Votre navigateur a refusé la copie. Réessayez.'); return; }
     vibrer([8, 40, 16]); if (offre) { cible.offre = o.offre = t; o.garderOffre?.(t).catch((e) => ctx.dire(e.message)); }
     H.textContent = 'C’est copié.'; dit.textContent = 'Collez dans Claude. Puis copiez sa réponse, et revenez ici.'; un.classList.remove('premier'); un.firstChild.textContent = 'Copier encore'; deux.classList.add('premier'); gestesEl.classList.add('copie');
   });
@@ -84,7 +95,7 @@ function preparer(ctx, d, o) {
 async function lancer(ctx, brut, cible, d) {
   const c = cadre(ctx, cible.nom, cible.etoffe), vide = h('div', { class: 'planche vierge' }), r = rideau(cible.etoffe ?? ENCRE, cible.nom), k = `code:${cible.candidatureId ?? cible.id}`;
   c.etat.textContent = 'Votre page se fait.'; c.etat.classList.add('va'); c.lieu.append(vide, r.el); ctx.memoire.ecrire(k, extraire(brut));
-  let x, doc;
+  let x, doc, analyse = lireAnalyse(brut) ?? cible.analyse ?? null;
   try {
     [x] = await Promise.all([faire(brut, (code) => ctx.api('POST', '/fabriquer', { code })), attendre(900)]);
     if (x.ok) doc = c.tenir(await lire(x.pdf));
@@ -101,7 +112,7 @@ async function lancer(ctx, brut, cible, d) {
     if (trous.length) { ctx.dire('Il reste des cases entre crochets. Changez-les d’abord.'); return; }
     ok.disabled = true;
     try {
-      await ctx.api('PUT', '/confirmer', { empreinte: x.empreinte, version: cible.version, ...(cible.candidatureId ? { candidatureId: cible.candidatureId } : { id: cible.id, vignette: await vignette(doc).catch(() => null) }) });
+      await ctx.api('PUT', '/confirmer', { empreinte: x.empreinte, version: cible.version, ...(cible.candidatureId ? { candidatureId: cible.candidatureId, analyse } : { id: cible.id, vignette: await vignette(doc).catch(() => null) }) });
       ctx.memoire.oublier(k); await ctx.relire(); vibrer([10, 40, 16]); ctx.fermer(9);
       if (cible.suite) cible.suite(); else ctx.dire(`C’est confirmé. ${ctx.moi.accompagnant} est prévenu.`);
     } catch (e) { ctx.dire(e.message); ok.disabled = false; }
@@ -112,7 +123,9 @@ async function lancer(ctx, brut, cible, d) {
     c.etat.textContent = trous.length ? `${pluriel(trous.length, 'Une case reste', 'cases restent')} à remplir.` : `${bilan(doc)}. Relisez tout avant de confirmer.`;
     if (x.reparations.length) c.plus.append(h('h2', {}, pluriel(x.reparations.length, 'Une faute réparée', 'fautes réparées')), h('ul', { class: 'repares' }, x.reparations.slice(0, 8).map((q) => h('li', {}, h('b', {}, q.dit), q.avant !== q.apres ? [h('del', {}, morceau(q.avant, q.apres)), h('ins', {}, morceau(q.apres, q.avant))] : null))), h('p', {}, 'Vos mots n’ont pas changé. Vérifiez quand même ces lignes.'));
   } };
-  vues(c, [laPage, deja?.endroits ? vueChange(c, f, deja) : null, vueOffre(c, doc, f, cible.offre)]);
+  // Quand Claude a lu l'offre, c'est par là qu'on commence : la page, puis ce qu'elle prouve.
+  const regarder = (vers) => { const o = vueOffre(ctx, c, { doc, f, code: x.code, analyse, offre: cible.offre, cible, d, relire: (a) => { analyse = a; regarder('offre'); } }), l = [laPage, deja?.endroits ? vueChange(c, f, deja) : null, o]; vues(c, l, vers === 'offre' ? o : undefined); };
+  regarder();
   await r.ouvrir();
 }
 /** Le bout de ligne où deux versions diffèrent, avec un peu de contexte. */
@@ -145,8 +158,8 @@ function montrer(ctx, v, o) {
   const c = cadre(ctx, o.nom, o.etoffe);
   attente(c, ctx, async () => {
     const x = c.tenir(await page(ctx, v.actuelle.empreinte)); if (c.fini()) return; poser(c, x.f);
-    vues(c, [{ nom: 'La page', faire() { x.f.allumer(null); c.etat.textContent = `Confirmé ${depuis(v.actuelle.le)}. ${bilan(x.doc)}.`; if (v.versions.length > 1) c.plus.append(petit(`${v.versions.length - 1 > 1 ? 'Les versions' : 'La version'} d’avant`, () => anciennes(ctx, v, o.nom))); } }, vueOffre(c, x.doc, x.f, o.offre)]);
-    c.bas(bouton('Changer', () => preparer(ctx, ctx.donnees(), o), 'plein doux'), recevoir(ctx, x, o.nom));
+    vues(c, [{ nom: 'La page', faire() { x.f.allumer(null); c.etat.textContent = `Confirmé ${depuis(v.actuelle.le)}. ${bilan(x.doc)}.`; if (v.versions.length > 1) c.plus.append(petit(`${v.versions.length - 1 > 1 ? 'Les versions' : 'La version'} d’avant`, () => anciennes(ctx, v, o.nom))); } }, vueOffre(ctx, c, { doc: x.doc, f: x.f, analyse: v.analyse, offre: o.offre })]);
+    c.bas(bouton('Changer', () => preparer(ctx, ctx.donnees(), { ...o, analyse: v.analyse }), 'plein doux'), recevoir(ctx, x, o.nom));
   });
 }
 function anciennes(ctx, v, nom) {
@@ -170,7 +183,7 @@ function proposition(ctx, v, nom, o = {}) {
     const [x, a] = await Promise.all([page(ctx, v.proposee.empreinte), v.actuelle ? page(ctx, v.actuelle.empreinte) : null]); c.tenir(x); if (a) c.tenir(a); if (c.fini()) return; poser(c, x.f);
     const r = a && comparer(a.doc, x.doc), sur = (f) => { if (c.lieu.firstChild !== f.el) c.lieu.replaceChildren(f.el); };
     vues(c, [r?.endroits ? { ...vueChange(c, x.f, r), faire() { sur(x.f); vueChange(c, x.f, r).faire(); } } : null, { nom: 'La page', faire() { sur(x.f); x.f.allumer(null); c.etat.textContent = `${ctx.moi.accompagnant} l’a ${v.actuelle ? 'repris' : 'écrit'}. ${bilan(x.doc)}.`; } },
-      a ? { nom: 'Avant', faire() { sur(a.f); a.f.allumer(r.partis.length ? r.partis : null, false); c.etat.textContent = 'Votre version à vous.'; } } : null, vueOffre(c, x.doc, x.f, o.offre)]);
+      a ? { nom: 'Avant', faire() { sur(a.f); a.f.allumer(r.partis.length ? r.partis : null, false); c.etat.textContent = 'Votre version à vous.'; } } : null, vueOffre(ctx, c, { doc: x.doc, f: x.f, analyse: v.analyse, offre: o.offre })]);
     const oui = bouton('C’est bien moi', async () => { oui.disabled = true; try { await ctx.api('PUT', '/accord', { id: v.id, empreinte: v.proposee.empreinte, version: v.version }); await ctx.relire(); vibrer([10, 40, 16]); ctx.fermer(9); if (o.suite) o.suite(); else ctx.dire('C’est confirmé.'); } catch (e) { ctx.dire(e.message); oui.disabled = false; } });
     c.bas(bouton('En parler', () => ctx.demander('messages', 'ouvrir'), 'plein doux'), oui);
   });

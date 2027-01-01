@@ -35,7 +35,7 @@ test('isolement : un module ne touche ni à la page, ni à un autre module, ni a
   }
 });
 test('copies : la page, le code et le lecteur de PDF sont les mêmes des deux côtés, et le lecteur est celui de la version épinglée', async () => {
-  for (const f of ['page.js', 'latex.js']) assert.equal(readFileSync(join(racine, 'js', f), 'utf8'), readFileSync(join(racine, '../admin/js', f), 'utf8'), f);
+  for (const f of ['page.js', 'latex.js', 'offre.js', 'preuves.js']) assert.equal(readFileSync(join(racine, 'js', f), 'utf8'), readFileSync(join(racine, '../admin/js', f), 'utf8'), f);
   const { FICHIERS, lire } = await import('../../scripts/construire-pdf.mjs');
   for (const [f, nom] of Object.entries(FICHIERS)) assert.equal(readFileSync(join(racine, '..', f), 'utf8'), lire(nom), `${f} : npm run construire:pdf`);
 });

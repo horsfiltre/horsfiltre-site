@@ -86,6 +86,7 @@ async function dossier(el, ctx, id) {
         departs: d.cv.bases.filter((b) => b.id !== v?.id).map((b) => ({ nom: b.domaine, code: async () => (await ctx.api.post(m('cv', '/lire'), { empreinte: (b.proposee ?? b.actuelle).empreinte })).code })),
         fabriquer: (x) => ctx.api.post(m('cv', '/fabriquer'), { code: x }), lire: (empreinte) => ctx.api.post(m('cv', '/lire'), { empreinte }),
         async envoyer(empreinte, image) { await ctx.api.put(m('cv', '/proposer'), { empreinte, vignette: image, version: v?.version ?? 0, ...vers }); await feuAvecEnvoi?.(); ctx.annoncer(`C’est chez ${c.prenom}. Rien ne change tant que vous n’avez pas son accord.`); },
+        analyse: v?.analyse ?? null, garderAnalyse: v ? async (a) => { v = await ctx.api.put(m('cv', '/analyse'), { id: v.id, version: v.version, analyse: a }); } : null,
         feuVert: feuVert ?? null, fermer: apresCv,
       });
     } catch (x) { ctx.signaler(x); }

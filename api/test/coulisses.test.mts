@@ -215,8 +215,8 @@ test('CV d’une candidature : le code devient une page, le candidat confirme, e
   const casse = (await m.appel('POST', `${u}/fabriquer`, { code: TEX.replace('Lina', '\\casse') }, { cookie })).json; assert.equal(casse.ok, false); assert.equal(casse.ligne, 3);
   const f = (await m.appel('POST', `${u}/fabriquer`, { code: TEX }, { cookie })).json; assert.ok(f.ok); assert.equal(f.pdf, PDF);
   await m.appel('POST', `${u}/fabriquer`, { code: TEX }, { cookie }); assert.equal(appels.length, 2, 'le même code ne se refait pas');
-  const v = (await m.appel('PUT', `${u}/confirmer`, { empreinte: f.empreinte, candidatureId: c.id, version: 0, vignette: 'data:image/svg+xml;base64,AAAA' }, { cookie })).json;
-  assert.equal(v.actuelle.empreinte, f.empreinte); assert.equal(v.vignette, null, 'une image qui n’en est pas une est écartée');
+  const v = (await m.appel('PUT', `${u}/confirmer`, { empreinte: f.empreinte, candidatureId: c.id, version: 0, vignette: 'data:image/svg+xml;base64,AAAA', analyse: [{ demande: 'Projet', mots: 'Suivre un projet', poids: 'urgent', preuve: null, pirate: '<script>' }, 'x', { demande: 'sans mots' }] }, { cookie })).json;
+  assert.equal(v.actuelle.empreinte, f.empreinte); assert.deepEqual(v.analyse, [{ demande: 'Projet', mots: 'Suivre un projet', poids: 'souhaite', preuve: null, question: null }]); assert.equal(v.vignette, null, 'une image qui n’en est pas une est écartée');
   assert.deepEqual(await faire(), ['Un CV à relire']);
   const lu = (await m.appel('POST', `${u}/lire`, { empreinte: f.empreinte }, { cookie })).json; assert.equal(lu.pdf, PDF); assert.equal(lu.code, undefined, 'le candidat ne voit que la page');
   assert.equal((await m.appel('POST', `${A}/cv/lire`, { empreinte: f.empreinte }, admin)).json.code, TEX, 'l’équipe voit aussi le code');

@@ -20,7 +20,10 @@ export type Cv = {
   aLire: boolean;
   /** Une petite image de la première page, pour reconnaître le CV d'un coup d'œil. */
   vignette: string | null;
+  /** Ce que l'offre demande, et la phrase qui le prouve. Lu par Claude, contrôlé à l'écran contre l'offre et la page. */
+  analyse: Demande[] | null;
 };
+export type Demande = { demande: string; mots: string; poids: 'indispensable' | 'souhaite' | 'plus'; preuve: string | null; question: string | null };
 type Feuille = { code: string; pages: number; manque: string[]; morceaux: number };
 export type Aide = { id: string; code: string; ligne: number | null; dit: string; le: string };
 
@@ -29,6 +32,11 @@ const cle = (id: unknown) => `l-${String(id ?? '').slice(0, 40)}`;
 const EMPREINTE = /^[0-9a-f]{40}$/;
 const empreinteDe = (code: string) => createHash('sha256').update(code).digest('hex').slice(0, 40);
 const vignetteSure = (v: unknown) => (typeof v === 'string' && v.length <= 60_000 && /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : null);
+/** Ce texte vient d'une IA, par le candidat : des lignes courtes, en nombre compté, et rien d'autre. */
+const lireDemandes = (v: unknown): Demande[] | null => {
+  const l = (Array.isArray(v) ? v.slice(0, 14) : []).flatMap((x) => { const o = objet(x), demande = ligne(o.demande, 90), mots = ligne(o.mots, 300); return demande && mots ? [{ demande, mots, poids: (['indispensable', 'souhaite', 'plus'] as const).find((p) => p === o.poids) ?? 'souhaite' as const, preuve: ligne(o.preuve, 400) ?? null, question: ligne(o.question, 240) ?? null }] : []; });
+  return l.length ? l : null;
+};
 const lireCode = (v: unknown) => { const t = texteLong(v, CODE_MAX); return t || refuser('Il manque le code du CV.'); };
 
 const liste = async ({ rayon, commun }: ContexteModule) => {
@@ -73,7 +81,7 @@ const ajouter = (v: Version[], x: Version) => [x, ...v.filter((y) => y.empreinte
 
 /** Le CV visé : celui qui existe, ou un nouveau pour cette candidature (ou, pour l'équipe, pour ce domaine). */
 async function viser({ rayon, autre }: ContexteModule, o: Record<string, unknown>, equipe: boolean): Promise<{ cv: Cv; version: number }> {
-  const neuf = (x: Partial<Cv>): Cv => ({ id: '', domaine: null, candidatureId: null, actuelle: null, proposee: null, versions: [], aLire: false, vignette: null, ...x });
+  const neuf = (x: Partial<Cv>): Cv => ({ id: '', domaine: null, candidatureId: null, actuelle: null, proposee: null, versions: [], aLire: false, vignette: null, analyse: null, ...x });
   const id = typeof o.candidatureId === 'string' ? o.candidatureId : o.id;
   if (id) {
     const f = await rayon.lire<Cv>(cle(id));
@@ -108,7 +116,7 @@ export const cv: ModuleServeur = {
     'PUT /confirmer': async (c) => {
       const o = objet(c.corps()), vise = await viser(c, o, false), f = await garder(c, o.empreinte);
       const v: Version = { empreinte: String(o.empreinte), pages: f.pages, le: c.maintenant.toISOString(), par: 'candidat' };
-      const r = await c.rayon.ecrire<Cv>(cle(vise.cv.id), { ...vise.cv, actuelle: v, proposee: null, versions: ajouter(vise.cv.versions, v), aLire: true, vignette: vignetteSure(o.vignette) }, vise.version);
+      const r = await c.rayon.ecrire<Cv>(cle(vise.cv.id), { ...vise.cv, actuelle: v, proposee: null, versions: ajouter(vise.cv.versions, v), aLire: true, vignette: vignetteSure(o.vignette), analyse: lireDemandes(o.analyse) }, vise.version);
       await c.rayon.supprimer(`a-${vise.cv.id}`); // il n'est plus bloqué
       return rendre(r);
     },
@@ -135,6 +143,11 @@ export const cv: ModuleServeur = {
       const f = await rayon.lire<Cv>(cle(objet(corps()).id));
       if (!f) return introuvable('Ce CV n’existe plus.');
       return rendre(f.valeur.aLire ? await rayon.ecrire<Cv>(cle(f.valeur.id), { ...f.valeur, aLire: false }, f.version) : f);
+    },
+    'PUT /analyse': async ({ rayon, corps }) => {
+      const o = objet(corps()), f = await rayon.lire<Cv>(cle(o.id));
+      if (!f) return introuvable('Ce CV n’existe plus.');
+      return rendre(await rayon.ecrire<Cv>(cle(o.id), { ...f.valeur, analyse: lireDemandes(o.analyse) }, version(o.version)));
     },
     'PUT /proposer': async (c) => {
       const o = objet(c.corps()), vise = await viser(c, o, true), f = await garder(c, o.empreinte);

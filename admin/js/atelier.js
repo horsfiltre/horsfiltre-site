@@ -3,7 +3,9 @@
 import { h } from './dom.js';
 import { messageErreur } from './api.js';
 import { casesVides, expliquer, entier, extraire, pourcents } from './latex.js';
-import { cases, comparer, faceALoffre, feuille, lire, simple, telecharger, vignette } from './page.js';
+import { bilan, demanderLecture, lireAnalyse, verifier } from './offre.js';
+import { preuves } from './preuves.js';
+import { cases, comparer, feuille, lire, simple, telecharger, vignette } from './page.js';
 
 const ATTENTE_MS = 900;
 const garde = { lire(k) { try { return sessionStorage.getItem(`brouillon:${k}`); } catch { return null; } }, ecrire(k, v) { try { sessionStorage.setItem(`brouillon:${k}`, v); } catch { /* plein ou refusé */ } }, oublier(k) { try { sessionStorage.removeItem(`brouillon:${k}`); } catch { /* rien */ } } };
@@ -24,11 +26,11 @@ export function ligneDuMot(code, mots, mot) {
  */
 export function atelier(o) {
   const numeros = h('div', { class: 'num-l', 'aria-hidden': 'true' }), miroir = h('div', { class: 'code-l miroir', 'aria-hidden': 'true' }), zone = h('textarea', { class: 'code-l', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': `Le code du CV, ${o.titre}` }), page = h('div', { class: 'page-l vueA', tabindex: '0', role: 'region', 'aria-label': 'La page' });
-  const etat = h('p', { class: 'etat-l', role: 'status' }), vues = h('div', { class: 'vues-l', role: 'group', 'aria-label': 'Voir' }), erreur = h('p', { class: 'fiche-erreur', role: 'alert' }), plus = h('div', { class: 'plus-l' });
+  const etat = h('p', { class: 'etat-l', role: 'status' }), vues = h('div', { class: 'vues-l', role: 'group', 'aria-label': 'Voir' }), erreur = h('p', { class: 'fiche-erreur', role: 'alert' }), plus = h('div', { class: 'plus-l' }), tete = h('div', { class: 'tete-l' });
   const envoyer = h('button', { type: 'button', class: 'principal' }, `Envoyer à ${o.prenom}`), feu = o.feuVert ? h('button', { type: 'button', class: 'feu-l' }, 'Donner le feu vert') : null, voir = h('button', { type: 'button', class: 'lien voir' });
   const boite = h('dialog', { class: 'ecrire atelier', 'aria-label': `L’atelier : ${o.titre}` },
     h('header', {}, h('div', {}, h('h2', {}, o.titre), h('p', {}, o.sous)), h('div', { class: 'gestes-l' }, h('button', { type: 'button', class: 'lien', onclick: () => actuelle && telecharger(actuelle.doc.base64, `CV ${o.prenom} ${o.nom}`).catch(() => { erreur.textContent = 'Le fichier n’est pas parti. Réessayez.'; }) }, 'PDF'), h('button', { type: 'button', class: 'lien', onclick: () => boite.close() }, 'Fermer'))),
-    etat, h('div', { class: 'deux-l' }, h('div', { class: 'cote-l' }, numeros, h('div', { class: 'zone-l' }, miroir, zone)), h('div', { class: 'droite-l' }, vues, page)), h('footer', {}, erreur, h('div', {}, voir, feu, envoyer)));
+    etat, h('div', { class: 'deux-l' }, h('div', { class: 'cote-l' }, numeros, h('div', { class: 'zone-l' }, miroir, zone)), h('div', { class: 'droite-l' }, vues, tete, page)), h('footer', {}, erreur, h('div', {}, voir, feu, envoyer)));
   let tour = 0, minuteur, vivant = true, actuelle = null, avant = null, vue = 'page', fautive = 0, premier = true;
   const change = () => Boolean(actuelle && o.reference !== actuelle.empreinte);
 
@@ -49,14 +51,21 @@ export function atelier(o) {
   const dire = (t, classe = '') => { etat.className = `etat-l ${classe}`; etat.replaceChildren(...[t].flat()); };
   function regarder() {
     if (!actuelle) { vues.replaceChildren(); return; }
-    const { doc, f, trous } = actuelle, r = avant && change() ? comparer(avant.doc, doc) : null, of = o.offre?.trim() ? faceALoffre(o.offre, doc) : null, l = [['page', 'La page'], ...(r?.endroits ? [['change', 'Ce qui change']] : []), ...(avant && change() ? [['avant', 'Avant']] : []), ...(of && of.presents.length + of.absents.length > 3 ? [['offre', 'Face à l’offre']] : [])];
+    const { doc, f, trous } = actuelle, r = avant && change() ? comparer(avant.doc, doc) : null, l = [['page', 'La page'], ...(r?.endroits ? [['change', 'Ce qui change']] : []), ...(avant && change() ? [['avant', 'Avant']] : []), ...(o.offre?.trim() ? [['offre', 'Face à l’offre']] : [])];
     if (!l.some(([k]) => k === vue)) vue = 'page';
     vues.replaceChildren(...l.map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === vue), onclick: () => { vue = k; regarder(); } }, n)));
-    const quoi = vue === 'avant' ? avant.f : f, haut = page.scrollTop; if (page.firstChild !== quoi.el) page.replaceChildren(quoi.el, plus); page.scrollTop = haut; plus.replaceChildren();
+    const quoi = vue === 'avant' ? avant.f : f, haut = page.scrollTop; if (page.firstChild !== quoi.el) page.replaceChildren(quoi.el, plus); page.scrollTop = haut; plus.replaceChildren(); tete.replaceChildren();
     const taille = `${doc.pages.length > 1 ? `${doc.pages.length} pages` : 'Une page'}.`;
     if (vue === 'change') { f.allumer(r.neufs); dire(`${pluriel(r.endroits, 'Un endroit change', 'endroits changent')}. ${taille}`); } else if (vue === 'avant') { avant.f.allumer(r?.partis.length ? r.partis : null, false); dire(`La version confirmée par ${o.prenom}.`); }
-    else if (vue === 'offre') { f.allumer(of.marques, false); dire(`${pluriel(of.presents.length, 'Un mot', 'mots')} de l’offre sur la page.`); if (of.absents.length) plus.append(h('p', {}, `Absents : ${of.absents.slice(0, 12).join(', ')}.`)); }
+    else if (vue === 'offre') regarderOffre(doc, f);
     else { f.allumer(trous ? cases(doc) : null, false); dire(trous ? `${pluriel(trous, 'Une case reste', 'cases restent')} à remplir. ${taille}` : `${taille} Touchez un mot pour aller à sa ligne.`, trous ? 'manque' : ''); }
+  }
+  /** La lecture de l'offre est celle du candidat ; les preuves, elles, sont recherchées sur la page telle qu'elle est maintenant. */
+  function regarderOffre(doc, f) {
+    const l = o.analyse && verifier(o.analyse, o.offre, doc);
+    if (l?.length) { dire(bilan(l), l.some((x) => !x.preuve && x.poids === 'indispensable') ? 'manque' : ''); const p = preuves({ liste: l, f }); tete.replaceChildren(p.el); p.montrer(); } else { f.allumer(null); dire('L’offre n’a pas encore été lue.'); }
+    plus.append(h('button', { type: 'button', class: 'lien', onclick: async () => { try { await navigator.clipboard.writeText(demanderLecture(zone.value, o.offre)); dire('Copié. Collez dans Claude, puis rapportez sa réponse.'); } catch { dire('Votre navigateur a refusé la copie.', 'souci'); } } }, l?.length ? 'Relire l’offre avec Claude' : 'Copier la demande pour Claude'),
+      h('button', { type: 'button', class: 'lien', onclick: async () => { let a = null; try { a = lireAnalyse(await navigator.clipboard.readText()); } catch { /* refusé */ } if (!a) { dire('Copiez d’abord toute la réponse de Claude.', 'souci'); return; } o.analyse = a; try { await o.garderAnalyse?.(a); } catch (e) { erreur.textContent = messageErreur(e); } regarder(); } }, 'Coller sa réponse'));
   }
   function boutons(occupe = false) {
     envoyer.disabled = occupe || !actuelle || !change() || actuelle.trous > 0; envoyer.textContent = change() ? `Envoyer à ${o.prenom}` : 'Rien à envoyer';
