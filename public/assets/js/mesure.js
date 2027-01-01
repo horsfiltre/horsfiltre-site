@@ -1,5 +1,5 @@
 // La mesure d'audience (ADR-0012). Ce petit script décide quoi mesurer, puis charge PostHog une fois la page prête, jamais avant.
-//   sans réponse, ou « Non merci » : compté sans cookie ;   « D'accord » : un cookie, et la visite enregistrée ;   « Ne pas me compter » : rien.
+//   sans réponse, ou « Continuer sans accepter » : compté sans cookie ;   « Accepter » : un cookie, et la visite enregistrée ;   « Ne pas me compter » : rien.
 (function (d, w) {
   'use strict';
   var PROJET = ''; // clé publique du projet PostHog ; vide : rien n'est mesuré, rien n'est affiché
@@ -53,9 +53,10 @@
     if (carte) return;
     var css = d.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/css/accord.css';
     var plus = el('a', 'En savoir plus'); plus.href = '/mesure/';
-    var non = el('button', 'Non merci'), oui = el('button', 'D’accord'); non.type = oui.type = 'button';
+    var non = el('button', 'Continuer sans accepter'), oui = el('button', 'Accepter'); non.type = oui.type = 'button'; non.className = 'sans'; oui.className = 'avec';
     non.onclick = function () { fermer(); choisir('non'); }; oui.onclick = function () { fermer(); choisir('oui'); };
-    carte = el('section', '', [el('strong', 'Aidez-nous à faire mieux.'), el('p', 'Un cookie et l’enregistrement de votre visite nous montrent où ça bloque. Ce que vous tapez reste masqué. ', [plus]), el('div', '', [non, oui])]);
+    // Le rejeu de visite doit être annoncé ici, dès le premier écran (CNIL, recommandation du 5 novembre 2026). Le détail est sur /mesure/.
+    carte = el('section', '', [non, el('strong', 'Un site qui s’améliore avec vous.'), el('p', 'Nos cookies nous aident à comprendre comment le site est utilisé, rejeu de visite compris, pour l’améliorer. ', [plus]), oui]);
     carte.className = 'accord cachee'; carte.setAttribute('aria-label', 'Votre accord pour la mesure du site');
     var c = carte;
     css.onload = function () { d.body.append(c); c.offsetWidth; c.classList.remove('cachee'); };
@@ -69,15 +70,15 @@
     var dejaVue = false; try { dejaVue = sessionStorage.getItem('hf:accord-vu') === '1'; } catch (e) { /* */ }
     if (accord() || horsCompte() || dejaVue || location.pathname === '/mesure/') return;
     var minuteur, depart = Date.now();
-    // Jamais à l'arrivée : il faut avoir descendu la page, être là depuis cinq secondes, et s'arrêter un instant.
+    // Jamais à l'arrivée : il faut avoir commencé à descendre la page, et s'arrêter un instant.
     function pause() {
       clearTimeout(minuteur);
       minuteur = setTimeout(function () {
-        if (scrollY < innerHeight * .8 || Date.now() - depart < 5000 || genant()) return;
+        if (scrollY < innerHeight * .35 || Date.now() - depart < 2500 || genant()) return;
         removeEventListener('scroll', pause);
         try { sessionStorage.setItem('hf:accord-vu', '1'); } catch (e) { /* */ }
         poser();
-      }, 1100);
+      }, 900);
     }
     addEventListener('scroll', pause, { passive: true });
     // Elle s'efface dès qu'elle pourrait gêner : le menu, un champ, ou la barre « Continuer » de la réservation.

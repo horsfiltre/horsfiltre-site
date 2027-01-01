@@ -28,9 +28,9 @@ test('mesure : sans accord, ni cookie ni enregistrement ; avec accord, ce qui es
   assert.match(avec, /maskAllInputs: true/);
 });
 
-test('mesure : la carte propose deux réponses de même forme, et annonce l’enregistrement', () => {
+test('mesure : la carte annonce le rejeu de visite, et refuser reste clair, en un geste, aussi grand à lire', () => {
   const js = lire('public/assets/js/mesure.js'), css = lire('public/assets/css/accord.css');
-  assert.match(js, /Non merci/); assert.match(js, /D’accord/); assert.match(js, /l’enregistrement de votre visite/);
-  assert.equal(css.match(/\.accord button \{/g).length, 1, 'un seul style pour les deux boutons');
-  assert.doesNotMatch(css, /button:(first|last|nth)/);
+  assert.match(js, /el\('button', 'Continuer sans accepter'\)/); assert.match(js, /el\('button', 'Accepter'\)/); assert.match(js, /rejeu de visite/);
+  const taille = (c) => Number(css.match(new RegExp(`\\.accord \\.${c} \\{[^}]*font: 500 (\\d+)px`))[1]);
+  assert.ok(taille('avec') - taille('sans') <= 1, 'tailles comparables'); assert.match(css, /\.accord \.sans \{[^}]*color: #1d1d1f/);
 });
