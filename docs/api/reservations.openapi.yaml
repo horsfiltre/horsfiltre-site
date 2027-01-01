@@ -110,7 +110,13 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }
-        '429': { $ref: '#/components/responses/TropDeRequetes' }
+        '429':
+          description: >-
+            Limite de débit atteinte, ou échange déjà prévu depuis le même appareil, le même numéro ou la même connexion
+            (`limite_connexion`, ADR-0013). Annuler cet échange libère aussitôt la place.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
         '503':
           description: >-
             La vérification anti-robot est momentanément indisponible (`verification_indisponible`). L'en-tête

@@ -256,15 +256,15 @@ export class StockageDynamoDB implements Stockage {
     return r.Item ? elementVersReservation(r.Item) : undefined;
   }
 
-  async compterReservationsActives(empreinteEmail: string): Promise<number> {
+  async compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number> {
     let total = 0;
     let suite: Record<string, unknown> | undefined;
     do {
       const r = await this.#doc.send(new QueryCommand({
         TableName: this.#table,
         IndexName: 'GSI3',
-        KeyConditionExpression: 'GSI3PK = :p AND begins_with(GSI3SK, :e)',
-        ExpressionAttributeValues: { ':p': 'EMAIL', ':e': `${empreinteEmail}#` },
+        KeyConditionExpression: 'GSI3PK = :p AND GSI3SK BETWEEN :de AND :a',
+        ExpressionAttributeValues: { ':p': 'EMAIL', ':de': `${empreinteEmail}#${maintenant}`, ':a': `${empreinteEmail}#~` },
         Select: 'COUNT',
         ExclusiveStartKey: suite,
       }));
@@ -579,5 +579,48 @@ export class StockageDynamoDB implements Stockage {
     const r = await this.#doc.send(new GetCommand({ TableName: this.#table, Key: cleInjoignable(empreinteEmail), ConsistentRead: true }));
     return Boolean(r.Item);
   }
-}
 
+  async prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean> {
+    try {
+      await this.#doc.send(new UpdateCommand({
+        TableName: this.#table, Key: { PK: `QUOTA#${cle}`, SK: jour },
+        UpdateExpression: 'SET entite = :e, expireLe = :x ADD prises :un',
+        // La condition est évaluée par la base au moment de l'écriture : dix demandes simultanées ne passent pas à dix.
+        ConditionExpression: 'attribute_not_exists(prises) OR prises < :max',
+        ExpressionAttributeValues: { ':e': 'quota', ':un': 1, ':max': maximum, ':x': Math.floor(Date.parse(`${jour}T00:00:00Z`) / 1000) + 9 * 86_400 },
+      }));
+      return true;
+    } catch (e) {
+      if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e;
+      return false;
+    }
+  }
+
+  async lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined> {
+    const r = await this.#doc.send(new GetCommand({ TableName: this.#table, Key: { PK: `PLACE#${cle}`, SK: 'PLACE' }, ConsistentRead: true }));
+    return r.Item ? { reservationId: String(r.Item.reservationId), priseLe: String(r.Item.priseLe) } : undefined;
+  }
+
+  async prendrePlace(cle: string, reservationId: string, quand: string, ancien?: string): Promise<boolean> {
+    try {
+      await this.#doc.send(new PutCommand({
+        TableName: this.#table,
+        // Effacée seule après 45 jours : plus que l'horizon de réservation, même après un report.
+        Item: { PK: `PLACE#${cle}`, SK: 'PLACE', entite: 'place', reservationId, priseLe: quand, expireLe: Math.floor(Date.parse(quand) / 1000) + 45 * 86_400 },
+        ...(ancien ? { ConditionExpression: 'reservationId = :a', ExpressionAttributeValues: { ':a': ancien } } : { ConditionExpression: 'attribute_not_exists(PK)' }),
+      }));
+      return true;
+    } catch (e) {
+      if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e;
+      return false;
+    }
+  }
+
+  async rendrePlace(cle: string, reservationId: string): Promise<void> {
+    try {
+      await this.#doc.send(new DeleteCommand({ TableName: this.#table, Key: { PK: `PLACE#${cle}`, SK: 'PLACE' }, ConditionExpression: 'reservationId = :r', ExpressionAttributeValues: { ':r': reservationId } }));
+    } catch (e) {
+      if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e;
+    }
+  }
+}

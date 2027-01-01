@@ -11,13 +11,14 @@ export type Requete = {
   /** En-têtes, noms en minuscules. */
   entetes: Record<string, string | undefined>;
   corps: string | null;
+  cookies?: readonly string[];
   ip?: string;
   idRequete: string;
   /** Identité vérifiée en amont (jeton Cognito contrôlé par API Gateway). Absente sur les routes publiques. */
   identite?: Identite;
 };
 
-export type Reponse = { statut: number; entetes: Record<string, string>; corps: string };
+export type Reponse = { statut: number; entetes: Record<string, string>; corps: string; cookies?: string[] };
 
 export type DependancesHttp = {
   stockage: Stockage;
@@ -38,9 +39,13 @@ export type DependancesHttp = {
   apresAnnulation?: (evt: { reservation: Reservation; message?: string; parAdministrateur: boolean; origine?: string }) => Promise<void>;
   /** `jeton` : un NOUVEAU lien, signé avec le nouvel horaire (l'ancien expire avec l'ancien créneau). */
   apresReport?: (evt: { reservation: Reservation; jeton: string; ancienDebut: string; origine?: string }) => Promise<void>;
+  /** Prévient l'équipe d'un abus probable, une fois par jour et par motif. Aucune donnée personnelle. */
+  alerterAbus?: (motif: MotifAbus) => Promise<void>;
   /** Journal structuré. Ne reçoit jamais d'adresse e-mail, de prénom ni de numéro de téléphone. */
   journal?: (evenement: Record<string, unknown>) => void;
 };
+
+export type MotifAbus = 'refus' | 'rythme';
 
 export const TAILLE_MAX_CORPS = 8192;
 export const FORMAT_CLE_IDEMPOTENCE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

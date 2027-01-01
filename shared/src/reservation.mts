@@ -25,6 +25,15 @@ const FORMAT_TELEPHONE = /^\+?\d{8,15}$/;
 // Lettres de toutes les langues, accents, espace, trait d'union, apostrophe, point : rien d'autre.
 const FORMAT_PRENOM = /^[\p{L}\p{M}][\p{L}\p{M}' ’.\-]*$/u;
 
+// Les services d'adresses jetables les plus connus, et leurs sous-domaines. Liste courte et tenue à la main : elle arrête le geste facile, pas tout.
+const JETABLES = new Set(['yopmail.com', 'yopmail.fr', 'yopmail.net', 'jetable.org', 'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'guerrillamail.org', 'guerrillamail.info', 'sharklasers.com', 'grr.la',
+  'temp-mail.org', 'tempmail.com', 'tempmail.net', 'temp-mail.io', '10minutemail.com', '10minutemail.net', 'minutemail.com', 'throwawaymail.com', 'trashmail.com', 'trash-mail.com', 'getnada.com', 'maildrop.cc',
+  'dispostable.com', 'mailnesia.com', 'mohmal.com', 'emailondeck.com', 'fakeinbox.com', 'moakt.com', 'tempail.com', 'mail-temporaire.fr', 'mytemp.email', 'spamgourmet.com', 'mailcatch.com']);
+export function estJetable(email: string): boolean {
+  const blocs = email.toLowerCase().slice(email.lastIndexOf('@') + 1).split('.');
+  return blocs.some((_, i) => JETABLES.has(blocs.slice(i).join('.')));
+}
+
 const texte = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Les messages d'erreur sont écrits pour être affichés tels quels sous le champ concerné. */
@@ -44,6 +53,8 @@ export function validerDemande(entree: unknown): ResultatValidation {
   if (!email) erreurs.email = 'Indiquez votre adresse e-mail.';
   else if (email.length > 120 || !FORMAT_EMAIL.test(email))
     erreurs.email = 'Indiquez une adresse e-mail complète, par exemple prenom@exemple.fr.';
+
+  else if (estJetable(email)) erreurs.email = 'Cette adresse e-mail est temporaire. Indiquez votre adresse habituelle : vous y recevrez le lien de votre échange.';
 
   const recherche = texte(e.recherche) as Recherche;
   if (!RECHERCHES.includes(recherche)) erreurs.recherche = 'Choisissez ce que vous cherchez.';
@@ -77,9 +88,23 @@ export function validerDemande(entree: unknown): ResultatValidation {
   return { ok: true, valeur: { creneauId, prenom, email, recherche, canal, whatsapp, motivation, fuseau, turnstile } };
 }
 
+/**
+ * La boîte réelle derrière une adresse : « jean+2@exemple.fr » arrive chez « jean@exemple.fr », et Gmail ignore les points.
+ * Ne sert qu'à compter : les messages partent toujours à l'adresse telle qu'elle a été écrite.
+ */
+export function boiteReelle(email: string): string {
+  const adresse = email.trim().toLowerCase(), i = adresse.lastIndexOf('@');
+  if (i < 1) return adresse;
+  let nom = adresse.slice(0, i), domaine = adresse.slice(i + 1);
+  nom = nom.replace(/(?<=.)\+.*$/, '');
+  if (domaine === 'googlemail.com') domaine = 'gmail.com';
+  if (domaine === 'gmail.com') nom = nom.replaceAll('.', '') || nom;
+  return `${nom}@${domaine}`;
+}
+
 /** Empreinte d'une adresse e-mail, pour retrouver ses réservations sans l'utiliser comme clé en clair. */
 export function empreinteEmail(email: string): string {
-  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+  return createHash('sha256').update(boiteReelle(email)).digest('hex');
 }
 
 const base64url = (b: Buffer): string => b.toString('base64url');

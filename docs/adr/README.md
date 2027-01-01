@@ -16,5 +16,6 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0010 | Surveiller la production, et ne réveiller quelqu'un que si c'est utile | 1er janvier 2027 | Proposée |
 | 0011 | Appliquer l'infrastructure de production depuis GitHub | 1er janvier 2027 | Proposée |
 | 0012 | Mesurer l'audience avec PostHog, et demander l'accord sans gêner | 1er janvier 2027 | Proposée |
+| 0013 | Empêcher une personne de remplir l'agenda | 1er janvier 2027 | Proposée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.

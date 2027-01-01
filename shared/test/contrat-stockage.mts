@@ -120,13 +120,14 @@ export function definirContrat(fabrique: Fabrique): void {
     try {
       const email = 'compte@exemple.fr';
       const empreinte = empreinteEmail(email);
-      assert.equal(await stockage.compterReservationsActives(empreinte), 0);
+      assert.equal(await stockage.compterReservationsActives(empreinte, '2000-01-01T00:00:00.000Z'), 0);
       const r = reservation(creneaux[0]!, email);
       await stockage.reserver(creneaux[0]!.id, r);
-      assert.equal(await stockage.compterReservationsActives(empreinte), 1);
-      assert.equal(await stockage.compterReservationsActives(empreinteEmail('autre@exemple.fr')), 0);
+      assert.equal(await stockage.compterReservationsActives(empreinte, '2000-01-01T00:00:00.000Z'), 1);
+      assert.equal(await stockage.compterReservationsActives(empreinte, '2999-01-01T00:00:00.000Z'), 0, 'un échange passé ne compte plus');
+      assert.equal(await stockage.compterReservationsActives(empreinteEmail('autre@exemple.fr'), '2000-01-01T00:00:00.000Z'), 0);
       await stockage.annuler(r.id);
-      assert.equal(await stockage.compterReservationsActives(empreinte), 0);
+      assert.equal(await stockage.compterReservationsActives(empreinte, '2000-01-01T00:00:00.000Z'), 0);
     } finally { await fin(); }
   });
 
@@ -160,7 +161,7 @@ export function definirContrat(fabrique: Fabrique): void {
       assert.equal((await stockage.lireCreneau(creneaux[1]!.id))!.statut, 'reserve');
       assert.equal((await stockage.lireReservation(r.id))!.creneauId, creneaux[1]!.id);
       // La réservation reste active, sous la même adresse.
-      assert.equal(await stockage.compterReservationsActives(r.empreinteEmail), 1);
+      assert.equal(await stockage.compterReservationsActives(r.empreinteEmail, '2000-01-01T00:00:00.000Z'), 1);
       // Et on peut encore l'annuler : le créneau libéré est bien le nouveau.
       await stockage.annuler(r.id);
       assert.equal((await stockage.lireCreneau(creneaux[1]!.id))!.statut, 'libre');
@@ -339,5 +340,28 @@ export function definirContrat(fabrique: Fabrique): void {
     await stockage.marquerAdresseInjoignable(a, 'plainte', new Date().toISOString()); // rejouer ne casse rien
     assert.equal(await stockage.adresseInjoignable(a), true);
   });
-}
 
+  test(`[${nom}] quota : dix demandes simultanées pour trois places, trois passent`, async () => {
+    const stockage = await creer();
+    const cle = `essai-${nouvelIdentifiant()}`, jour = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const prises = await Promise.all(Array.from({ length: 10 }, () => stockage.prendreQuota(cle, jour, 3)));
+    assert.equal(prises.filter(Boolean).length, 3);
+    assert.equal(await stockage.prendreQuota(cle, '2000-01-01', 1), true); // un autre jour repart de zéro
+  });
+
+  test(`[${nom}] place : une seule demande l'obtient, et on ne la reprend qu'à l'occupant attendu`, async () => {
+    const stockage = await creer(), cle = `essai-${nouvelIdentifiant()}`, quand = new Date().toISOString();
+    assert.equal(await stockage.lirePlace(cle), undefined);
+    const prises = await Promise.all(Array.from({ length: 10 }, (_, i) => stockage.prendrePlace(cle, `r${i}`, quand)));
+    assert.equal(prises.filter(Boolean).length, 1);
+    const occupant = (await stockage.lirePlace(cle))!;
+    assert.deepEqual(occupant, { reservationId: `r${prises.indexOf(true)}`, priseLe: quand });
+    assert.equal(await stockage.prendrePlace(cle, 'autre', quand, 'mauvais'), false);
+    const reprises = await Promise.all(Array.from({ length: 5 }, (_, i) => stockage.prendrePlace(cle, `n${i}`, quand, occupant.reservationId)));
+    assert.equal(reprises.filter(Boolean).length, 1);
+    await stockage.rendrePlace(cle, occupant.reservationId); // l'ancien occupant ne peut plus la rendre
+    const nouveau = (await stockage.lirePlace(cle))!; assert.match(nouveau.reservationId, /^n/);
+    await stockage.rendrePlace(cle, nouveau.reservationId);
+    assert.equal(await stockage.lirePlace(cle), undefined);
+  });
+}
