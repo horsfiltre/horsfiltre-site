@@ -7,8 +7,10 @@ const d = document, $ = (s) => d.querySelector(s);
 let r = null;
 try { r = JSON.parse(sessionStorage.getItem('hf:reservation') || 'null'); } catch { /* */ }
 const bloc = $('[data-confirmation]'), vide = $('[data-sans-reservation]');
-if (!r) { bloc.hidden = true; vide.hidden = false; }
+// Rien n'est montré avant de savoir : jamais « C'est réservé » à quelqu'un qui n'a rien réservé, même un instant.
+if (!r) vide.hidden = false;
 else {
+  bloc.hidden = false; dispatchEvent(new Event('resize'));
   const debut = new Date(r.debut), fin = new Date(r.fin), loc = heureLocale(debut), qui = r.accompagnant?.prenom || 'votre accompagnant';
   $('[data-quand]').textContent = `${majuscule(jour(debut))}, ${heure(debut)} à ${heure(fin)}`;
   $('[data-local]').textContent = loc ? `Heure de Paris. Chez vous : ${loc.replace(' chez vous', '')}.` : '';

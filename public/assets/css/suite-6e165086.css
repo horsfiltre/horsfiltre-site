@@ -1,6 +1,7 @@
 /* Les deux pages qui suivent une réservation : confirmation, et annuler ou reporter. Elles complètent reserver-page-*.css. */
 .suite #haut{padding-bottom:clamp(48px,7vw,84px)}.suite #haut h1:focus,.suite h2:focus{outline:0}
-.quand{position:relative;margin-top:16px;font-size:clamp(23px,2.6vw,32px);font-weight:600;letter-spacing:-.04em;line-height:1.18;text-wrap:balance}
+.suite main{min-height:100svh}.suite [data-confirmation][hidden]{display:none} /* le pied de page attend sous l'écran : rien ne bouge quand le contenu arrive */
+.quand{min-height:1.18em;position:relative;margin-top:16px;font-size:clamp(23px,2.6vw,32px);font-weight:600;letter-spacing:-.04em;line-height:1.18;text-wrap:balance}
 .suite #haut .p{font-size:clamp(18px,1.8vw,21px);margin-top:8px;text-wrap:balance}.suite .resa-form{margin-top:clamp(36px,5vw,56px)}
 .gestes{position:relative;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:26px}.gestes .btn{min-width:min(260px,100%)}.gestes[hidden]{display:none}
 .texte{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:var(--c);font-weight:500;text-decoration:none;background:none;cursor:pointer}.texte:hover{text-decoration:underline;text-underline-offset:3px}
