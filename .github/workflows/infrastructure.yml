@@ -21,6 +21,11 @@ on:
 permissions:
   contents: read
 
+# « shell: bash » écrit en toutes lettres active pipefail : sans lui, un refus suivi de « | tee » passe pour un succès.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: infrastructure-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
   cancel-in-progress: false

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { refus, resumer } from '../../scripts/resume-plan.mjs';
 
 const plan = (...l) => ({ resource_changes: l.map(([address, ...actions]) => ({ address, change: { actions, after: { secret: 'valeur-privee' } } })) });
@@ -33,4 +35,13 @@ test('plan : une modification nomme les réglages touchés, sans leurs valeurs',
 test('plan : un bloc vide retiré est nommé aussi', () => {
   const { lignes } = resumer({ resource_changes: [{ address: 'm', change: { actions: ['update'], before: { suivi: [{}] }, after: { suivi: [] }, after_unknown: {} } }] }, 'abc');
   assert.deepEqual(lignes, ['modifier : m (suivi)']);
+});
+
+test('plan : dans le workflow, un refus arrête vraiment le job malgré « | tee »', () => {
+  const yaml = readFileSync(new URL('../../.github/workflows/infrastructure.yml', import.meta.url), 'utf8');
+  assert.match(yaml, /^defaults:\n {2}run:\n {4}shell: bash$/m);
+  // Ce que GitHub lance pour « shell: bash » : bash --noprofile --norc -eo pipefail.
+  const script = new URL('../../scripts/resume-plan.mjs', import.meta.url).pathname;
+  const lancer = (...options) => spawnSync('bash', [...options, '-c', `echo '{"resource_changes":[]}' | node "${script}" --commit abc --attendu faux | tee /dev/null`]).status;
+  assert.equal(lancer('--noprofile', '--norc', '-eo', 'pipefail'), 1);
 });
