@@ -87,20 +87,18 @@
     return d.hidden || d.documentElement.classList.contains('mo') || (barre && !barre.hidden) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function guetter() {
-    var dejaVue = false; try { dejaVue = sessionStorage.getItem('hf:accord-vu') === '1'; } catch (e) { /* */ }
-    if (accord() || horsCompte() || dejaVue || location.pathname === '/mesure/') return;
-    var minuteur, depart = Date.now();
-    // Jamais à l'arrivée : il faut avoir commencé à descendre la page, et s'arrêter un instant.
-    function pause() {
-      clearTimeout(minuteur);
-      minuteur = setTimeout(function () {
-        if (scrollY < innerHeight * .35 || Date.now() - depart < 2500 || genant()) return;
-        removeEventListener('scroll', pause);
-        try { sessionStorage.setItem('hf:accord-vu', '1'); } catch (e) { /* */ }
-        poser();
-      }, 900);
-    }
-    addEventListener('scroll', pause, { passive: true });
+    if (accord() || horsCompte() || location.pathname === '/mesure/') return;
+    // Trois secondes après l'arrivée, dès que la personne ne défile plus ; au bout de huit, même si elle défile encore.
+    // Si le moment est mauvais (menu ouvert, champ actif), on attend : on ne renonce jamais, et la question revient à chaque page sans réponse.
+    var depart = Date.now(), dernierGeste = 0, minuteur = setInterval(function () {
+      var maintenant = Date.now(), age = maintenant - depart;
+      if (accord() || horsCompte()) { arreter(); return; }
+      if (age < 3000 || genant() || (age < 8000 && maintenant - dernierGeste < 700)) return;
+      arreter(); poser();
+    }, 250);
+    function bouge() { dernierGeste = Date.now(); }
+    function arreter() { clearInterval(minuteur); removeEventListener('scroll', bouge); }
+    addEventListener('scroll', bouge, { passive: true });
     // Elle s'efface dès qu'elle pourrait gêner : le menu, un champ, ou la barre « Continuer » de la réservation.
     d.addEventListener('focusin', function (e) { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) fermer(); });
     w.addEventListener('hf:mesure', fermer);
