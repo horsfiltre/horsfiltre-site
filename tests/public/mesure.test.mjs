@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FICHIERS, construire } from '../../scripts/construire-mesure.mjs';
-import { nettoyer } from '../../mesure/nettoyer.js';
+import { nettoyer, nettoyerFilm } from '../../mesure/nettoyer.js';
 
 const lire = (f) => readFileSync(f, 'utf8');
 const PAGES = ['', 'methode/', 'coulisses/', 'prix/', 'alternance/', 'stage/', 'premier-emploi/', 'freelance/', 'orientation/', 'reserver/', 'mesure/'];
@@ -33,4 +33,12 @@ test('mesure : la carte annonce le rejeu de visite, et refuser reste clair, en u
   assert.match(js, /el\('button', 'Continuer sans accepter'\)/); assert.match(js, /el\('button', 'Accepter'\)/); assert.match(js, /rejeu de visite/);
   const taille = (c) => Number(css.match(new RegExp(`\\.accord \\.${c} \\{[^}]*font: 500 (\\d+)px`))[1]);
   assert.ok(taille('avec') - taille('sans') <= 1, 'tailles comparables'); assert.match(css, /\.accord \.sans \{[^}]*color: #1d1d1f/);
+});
+
+test('mesure : le film perd les paramètres de l’adresse, et les détails ne partent qu’avec accord', () => {
+  const film = { event: '$snapshot', properties: { $snapshot_data: [{ type: 4, data: { href: 'https://horsfiltre.fr/reserver/?jeton=secret#x' } }] } };
+  assert.equal(nettoyerFilm(film, { search: '?jeton=secret', hash: '#x' }).properties.$snapshot_data[0].data.href, 'https://horsfiltre.fr/reserver/');
+  const e = { event: 'recherche choisie', properties: { recherche: 'stage', utm_source: 'whatsapp', $heatmap_data: { 'https://horsfiltre.fr/?a=1': [1], 'https://horsfiltre.fr/?a=2': [2] } } };
+  assert.deepEqual(nettoyer(e).properties, { $geoip_disable: true });
+  assert.deepEqual(nettoyer(e, true).properties, { recherche: 'stage', utm_source: 'whatsapp', $heatmap_data: { 'https://horsfiltre.fr/': [1, 2] }, $geoip_disable: true });
 });
