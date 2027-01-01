@@ -274,7 +274,8 @@ export function creerGestionnaire(deps: DependancesHttp): (req: Requete) => Prom
     const avecCookie = !cible?.admin && Object.keys(cors).length ? { 'access-control-allow-credentials': 'true' } : {};
     reponse = { ...reponse, entetes: { ...reponse.entetes, ...cors, ...avecCookie } };
     let code: string | undefined;
-    try { code = (JSON.parse(reponse.corps || 'null') as { code?: string } | null)?.code; } catch { /* corps vide */ }
+    // Le code d'un REFUS, et lui seul : ailleurs, « code » est celui d'un CV, et rien de personnel n'entre dans un journal.
+    if (reponse.statut >= 400) try { const v = (JSON.parse(reponse.corps || 'null') as { code?: unknown } | null)?.code; if (typeof v === 'string' && /^[a-z0-9_]{1,40}$/.test(v)) code = v; } catch { /* corps vide */ }
     deps.journal?.({
       niveau: 'info', evenement: 'requete', idRequete: req.idRequete, methode: req.methode, route: nomRoute, statut: reponse.statut, code, dureeMs: Date.now() - debut,
       // L'identifiant de l'acteur est opaque : il permet de retrouver qui a fait quoi, sans nom ni adresse.

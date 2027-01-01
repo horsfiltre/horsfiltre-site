@@ -437,3 +437,8 @@ test('rendez-vous : on ne peut pas être à deux endroits à la fois', async () 
   assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[0], version: r.version })).statut, 409); assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[1], version: r.version })).statut, 200);
   await x.appel('PUT', x.a('entretiens'), { candidatureId: x.safran.id, type: 'rh', debut: '2027-01-14T16:30:00Z', questions: '', lieu: '' }, { admin: true }); assert.equal((await x.moi('POST', '', { type: 'premier_cv', heure: x.h[3]!.id })).statut, 409); assert.equal(await x.etat(), 'xx..');
 });
+test('journaux : ni code de CV, ni message, ni adresse, même quand un module les rend', async () => {
+  const code = '\\documentclass{article} Lina, 06 00 00 00 00'; const faux: ModuleServeur = { id: 'faux', etat: 'ouvert', routes: { 'GET ': async () => ({ code }), 'POST ': async () => ({ code: 'petit' }) } };
+  const m = await monde({ modules: [faux] }); await m.ouvrir(); const cookie = await m.entrer(); await m.appel('GET', '/v1/coulisses/m/faux', undefined, { cookie }); await m.appel('POST', '/v1/coulisses/m/faux', {}, { cookie }); await m.appel('GET', '/v1/coulisses/m/absent', undefined, { cookie });
+  const j = JSON.stringify(m.journal); assert.ok(!j.includes('documentclass') && !j.includes('petit') && !j.includes('lina@')); assert.ok(j.includes('route_inconnue'), 'le code d’un refus reste');
+});

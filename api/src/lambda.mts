@@ -214,7 +214,7 @@ export async function creerDependances(config: Configuration, injections: Inject
     portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
     urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
     inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
-    alertes: { pousser: creerPoussee(vapid, injections.fetchImpl), clePublique: vapid.publique, envoyer, equipe: config.courriel!.copieInterne, urlAdministration: config.originesAdministration[0]! },
+    alertes: { pousser: creerPoussee(vapid, injections.fetchImpl, journal), clePublique: vapid.publique, envoyer, equipe: config.courriel!.copieInterne, urlAdministration: config.originesAdministration[0]! },
     // Un seul essai, et une attente bornée : mieux vaut dire « réessayez » que laisser quelqu'un devant un rideau fermé.
     ...(config.coulisses.moteur ? { fabrique: fabriqueLambda(new LambdaClient({ maxAttempts: 2 }), config.coulisses.moteur) } : {}),
   };

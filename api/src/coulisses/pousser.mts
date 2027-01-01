@@ -48,12 +48,14 @@ export function chiffrer(a: Abonnement, clair: Buffer, essai?: { privee: Buffer;
   return Buffer.concat([entete, nous, c.update(Buffer.concat([clair, Buffer.from([2])])), c.final(), c.getAuthTag()]);
 }
 
-export const creerPoussee = (vapid: Vapid, appeler: typeof fetch = fetch): Poussee => async (a, x, { urgent, maintenant }) => {
+/** `noter` reçoit le statut d'un refus, jamais l'adresse de l'appareil. */
+export const creerPoussee = (vapid: Vapid, appeler: typeof fetch = fetch, noter: (e: Record<string, unknown>) => void = () => {}): Poussee => async (a, x, { urgent, maintenant }) => {
   try {
     const r = await appeler(a.endpoint, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000), body: new Uint8Array(chiffrer(a, Buffer.from(JSON.stringify(x)))),
       headers: { ttl: urgent ? '7200' : '86400', urgency: urgent ? 'high' : 'normal', topic: createHash('sha256').update(x.marque).digest('base64url').slice(0, 32), 'content-type': 'application/octet-stream', 'content-encoding': 'aes128gcm', authorization: vapid.signer(new URL(a.endpoint).origin, maintenant) },
     });
+    if (r.status >= 300) noter({ niveau: 'info', evenement: 'alerte_refusee', service: new URL(a.endpoint).hostname, statut: r.status });
     return r.status < 300 ? 'ok' : r.status === 404 || r.status === 410 ? 'parti' : 'echec';
   } catch { return 'echec'; }
 };
