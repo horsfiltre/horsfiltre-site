@@ -24,7 +24,7 @@
   }
   function envoyer(x) { var o = outils[mode]; if (o) o.signaler(x[0], { send_instantly: true, transport: 'sendBeacon' }, mode === 'accord' ? x[1] : undefined); else attente.push(x); }
   w.addEventListener('hf:mesure', function (e) {
-    var nom = { creneau: 'heure choisie', reservation_confirmee: 'échange réservé' }[e.detail && e.detail.evenement];
+    var nom = { creneau: 'heure choisie', reservation_confirmee: 'échange réservé', accueil_heure: 'heure touchée sur l’accueil', accueil_autre: 'autre moment demandé sur l’accueil' }[e.detail && e.detail.evenement];
     if (nom) signaler(nom);
   });
   // Là où l'on hésite : les questions ouvertes, et chaque étape du formulaire.
