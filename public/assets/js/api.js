@@ -18,7 +18,7 @@ export class ErreurApi extends Error {
   }
 }
 
-async function appel(chemin, { methode = 'GET', corps, cle, jeton } = {}) {
+async function appel(chemin, { methode = 'GET', corps, cle, jeton, marque = false } = {}) {
   if (FERME || !BASE) throw new ErreurApi({ code: 'ferme' });
   const ctrl = new AbortController();
   const minuteur = setTimeout(() => ctrl.abort(), DELAI_RESEAU_MS);
@@ -29,7 +29,7 @@ async function appel(chemin, { methode = 'GET', corps, cle, jeton } = {}) {
   if (cle) entetes['Idempotency-Key'] = cle;
   let r;
   try {
-    r = await fetch(url, { method: methode, headers: entetes, body: corps === undefined ? undefined : JSON.stringify(corps), signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    r = await fetch(url, { method: methode, headers: entetes, body: corps === undefined ? undefined : JSON.stringify(corps), signal: ctrl.signal, cache: 'no-store', credentials: marque ? 'include' : 'omit', referrerPolicy: 'no-referrer' });
   } catch (e) {
     throw new ErreurApi({ code: e.name === 'AbortError' ? 'delai' : 'reseau' });
   } finally { clearTimeout(minuteur); }
@@ -61,7 +61,8 @@ export async function creneaux(du = new Date(), au = new Date(Date.now() + 21 * 
 }
 export async function reserver(demande, cle) {
   if (DEMO) return demo.reserver(demande);
-  return appel('/v1/reservations', { methode: 'POST', corps: demande, cle });
+  // La marque de l'appareil (ADR-0013) ne voyage que pour réserver : jamais en lisant les créneaux.
+  return appel('/v1/reservations', { methode: 'POST', corps: demande, cle, marque: true });
 }
 export async function consulter(id, jeton) {
   if (DEMO) return demo.consulter(id);
