@@ -16,7 +16,7 @@ variable "domaine" {
 }
 
 locals {
-  domaine       = var.domaine != null
+  domaine = var.domaine != null
   # `&&` n'arrête pas l'évaluation du second terme : sur null, il échouerait. D'où la condition.
   domaine_actif = var.domaine == null ? false : var.domaine.certificat_valide
 }

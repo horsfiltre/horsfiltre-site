@@ -54,7 +54,7 @@ module "api" {
   arn_table = module.donnees.arn_table
 
   # Aperçus du site public (previews Cloudflare Pages), et interface d'administration et ses aperçus.
-  origines_publiques      = ["https://*.horsfiltre.pages.dev"]
+  origines_publiques = ["https://*.horsfiltre.pages.dev"]
   # `http://localhost:8788` : l'interface lancée sur le poste d'un administrateur (npm run admin:dev). À RETIRER en production.
   origines_administration = ["https://${local.administration_pages}", "https://*.${local.administration_pages}", "http://localhost:8788"]
 
