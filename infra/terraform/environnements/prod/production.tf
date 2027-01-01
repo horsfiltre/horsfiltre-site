@@ -11,6 +11,10 @@ locals {
 
   site           = "horsfiltre.fr"
   administration = "admin.horsfiltre.fr"
+
+  # « observation » : tout est mesuré et raconté par e-mail, rien ne sonne et rien n'est modifié.
+  # À passer à « actif » après deux jours sans fausse alerte (voir docs/operations/surveillance.md).
+  mode_surveillance = "observation"
 }
 
 module "donnees" {
@@ -72,6 +76,32 @@ module "api" {
   }
 }
 
+# Une fois par minute : le site, la page de réservation et l'API répondent-ils ? Voir l'ADR-0010.
+module "surveillance" {
+  source = "../../modules/surveillance"
+
+  archive = "${path.root}/../../../../dist/surveillance.zip"
+  mode    = local.mode_surveillance
+
+  url_site = "https://${local.site}"
+  url_api  = "https://api.${local.site}"
+
+  param_cle_alarme    = "/horsfiltre/prod/ilert-alarme"
+  param_cle_battement = "/horsfiltre/prod/ilert-battement"
+
+  courriel = {
+    expediteur   = "contact@${local.site}"
+    domaine      = local.site
+    ensemble     = module.courriel.ensemble_configuration
+    destinataire = "contact@${local.site}"
+    arn_alertes  = module.courriel.sujet_alertes_arn
+  }
+
+  # Le retour automatique à la version d'avant. `null` : il est désactivé, l'alarme sonne directement.
+  # Pour l'activer : { compte = "<identifiant du compte Cloudflare>", projet = "horsfiltre", param_jeton = "/horsfiltre/prod/cloudflare-retour" }
+  cloudflare = null
+}
+
 output "adresse_api" {
   description = "L'adresse que le site public appellera."
   value       = module.api.adresse_publique
@@ -105,4 +135,8 @@ output "adresse_connexion" {
 
 output "fonctions_courriel" {
   value = module.api.fonctions_courriel
+}
+
+output "fonction_surveillance" {
+  value = module.surveillance.nom_fonction
 }
