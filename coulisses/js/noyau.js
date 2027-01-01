@@ -30,7 +30,7 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
     vibrer(8);
     const el = h('section', { class: 'ecran', role: 'dialog', 'aria-modal': 'true', 'aria-label': nom }, contenu, h('button', { type: 'button', class: 'croix', 'aria-label': 'Fermer', onclick: () => fermer() }));
     const retour = document.activeElement;
-    passer(() => { dessous().inert = true; if (permanent) permanent.inert = true; document.body.append(el); pile.push({ el, depuis, retour, enFermant }); el.querySelector('h1,h2')?.focus({ preventScroll: true }); }, depuis, () => el.querySelector('.tete'));
+    passer(() => { dessous().inert = true; if (permanent) permanent.inert = true; document.body.append(el); pile.push({ el, depuis, retour, enFermant }); document.documentElement.classList.add('ouvert'); el.querySelector('h1,h2')?.focus({ preventScroll: true }); }, depuis, () => el.querySelector('.tete'));
     return el;
   }
   function fermer(combien = 1) {
@@ -40,7 +40,7 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
     passer(() => {
       for (const x of partis) { x.el.remove(); try { x.enFermant?.(); } catch { signaler('ecran', 'fermeture'); } }
       if (!pile.length && enAttente) { enAttente = false; dessiner(); }
-      dessous().inert = false; if (!pile.length && permanent) permanent.inert = false;
+      dessous().inert = false; document.documentElement.classList.toggle('ouvert', pile.length > 0); if (!pile.length && permanent) permanent.inert = false;
       if (premier.retour?.isConnected) premier.retour.focus({ preventScroll: true });
     }, dernier.el.querySelector('.tete'), () => (premier.depuis?.isConnected ? premier.depuis : null));
   }
@@ -121,6 +121,6 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
       if (permanent) document.body.append(permanent);
     },
     async reprendre() { await Promise.all(tous.map(charger)); redessiner(); },
-    arreter() { vivant = false; removeEventListener('keydown', clavier); while (pile.length) pile.pop().el.remove(); permanent?.remove(); scene.inert = false; },
+    arreter() { vivant = false; removeEventListener('keydown', clavier); while (pile.length) pile.pop().el.remove(); document.documentElement.classList.remove('ouvert'); permanent?.remove(); scene.inert = false; },
   };
 }

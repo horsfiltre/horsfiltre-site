@@ -81,6 +81,8 @@ function regrouper(mots) {
   for (const m of [...mots].sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x)) { const d = r.at(-1); if (d && d.page === m.page && Math.abs(d.y - m.y) < 2 && m.x - (d.x + d.l) < m.h * .7) { d.l = Math.max(d.l, m.x + m.l - d.x); d.h = Math.max(d.h, m.h); } else r.push({ ...m }); }
   return r;
 }
+/** Ce qui défile autour d'un élément : l'écran chez le candidat, la colonne de droite chez l'équipe. */
+const defileur = (el) => { for (let x = el.parentElement; x; x = x.parentElement) if (/auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight + 1) return x; return null; };
 let numero = 0;
 /**
  * Dessine les pages, nettes à toutes les tailles. `allumer(mots)` éteint tout sauf eux ; `allumer(null)` rallume la page.
@@ -112,7 +114,7 @@ export function feuille(doc, { nom, surMot, zoom = true }) {
     const r = suite.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, b = el.getBoundingClientRect();
     const grand = el.classList.toggle('grand'), s = suite.getBoundingClientRect();
     if (grand) el.scrollLeft = x * s.width - (e.clientX - b.left);
-    const defile = el.closest('.ecran, .vueA'); if (defile) defile.scrollTop += y * s.height - y * r.height;
+    const defile = defileur(el); if (defile) defile.scrollTop += y * s.height - y * r.height;
   });
   return {
     el, pret: tout,
@@ -120,7 +122,7 @@ export function feuille(doc, { nom, surMot, zoom = true }) {
       el.classList.toggle('lumiere', Boolean(mots));
       if (!mots) return;
       const g = regrouper(mots); planches.forEach((p) => p.trous.replaceChildren(...g.filter((m) => m.page === p.i).map((m) => svg('rect', { x: (m.x - 2.2).toFixed(1), y: (doc.pages[p.i].h - m.y - m.h * .92).toFixed(1), width: (m.l + 4.4).toFixed(1), height: (m.h * 1.28).toFixed(1), rx: '2.6' }))));
-      if (montrer && g[0]) { const d = el.closest('.vueA'), p = planches[g[0].page].el, { h: haut } = doc.pages[g[0].page]; if (d) d.scrollTo({ top: p.offsetTop + (haut - g[0].y) / haut * p.offsetHeight - d.clientHeight * .4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); }
+      if (montrer && g[0]) { const d = defileur(el), p = planches[g[0].page].el, { h: haut } = doc.pages[g[0].page]; if (d) d.scrollTo({ top: d.scrollTop + p.getBoundingClientRect().top - d.getBoundingClientRect().top + (haut - g[0].y) / haut * p.offsetHeight - d.clientHeight * .4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); }
     },
   };
 }

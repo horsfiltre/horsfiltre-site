@@ -19,7 +19,7 @@ export function papier(texte) {
   for (const [quoi, t] of mettreEnPage(texte)) {
     if (quoi === 'point') { if (!liste) el.append(liste = h('ul')); liste.append(h('li', {}, t)); continue; }
     liste = undefined;
-    el.append(h({ nom: 'h2', sous: 'p', titre: 'h3', ligne: 'p' }[quoi], quoi === 'sous' ? { class: 'sous' } : {}, t));
+    el.append(h({ nom: 'h2', sous: 'p', titre: 'h3', ligne: 'p' }[quoi], quoi === 'sous' ? { class: 'sous' } : quoi === 'nom' && t.length > 24 ? { class: 'long' } : {}, t));
   }
   return el;
 }
