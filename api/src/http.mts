@@ -5,6 +5,8 @@ import {
   ErreurMetier,
   FORMAT_IDENTIFIANT,
   FUSEAU,
+  MAX_ESSAIS_PAR_CONNEXION_ET_PAR_JOUR,
+  RESERVATIONS_PAR_JOUR_AVANT_ALERTE,
   annulerReservation,
   consulterReservation,
   creerJeton,
@@ -13,6 +15,8 @@ import {
   empreinteEmail,
   fenetreReservation,
   identifiantDepuisCle,
+  liberer,
+  occuper,
   reporterReservation,
   reserverCreneau,
   validerDemande,
@@ -33,12 +37,13 @@ import {
   prevenir,
   probleme,
   type DependancesHttp,
+  type MotifAbus,
   type Reponse,
   type Requete,
   type Route,
 } from './commun.mts';
 
-import { quotasDe, type Quota } from './reseau.mts';
+import { cleEssais, cookieDeMarque, lireMarque, limitesDe, nouvelleMarque } from './reseau.mts';
 
 export type { DependancesHttp, Reponse, Requete } from './commun.mts';
 
@@ -54,19 +59,10 @@ async function vue(deps: DependancesHttp, r: Reservation) {
   return { id: r.id, debut: r.debut, fin: r.fin, canal: r.canal, statut: r.statut, accompagnant: { prenom: await deps.prenomDe(r.accompagnantId) } };
 }
 
-/** Tous, ou aucun : si le second est plein, le premier est rendu. */
-async function prendreQuotas(deps: DependancesHttp, quotas: Quota[]): Promise<Quota[] | undefined> {
-  const pris: Quota[] = [];
-  for (const q of quotas) {
-    if (await deps.stockage.prendreQuota(q.cle, q.jour, q.maximum)) { pris.push(q); continue; }
-    await rendreQuotas(deps, pris);
-    return undefined;
-  }
-  return pris;
-}
-async function rendreQuotas(deps: DependancesHttp, quotas: Quota[]): Promise<void> {
-  for (const q of quotas) await prevenir(deps, () => deps.stockage.rendreQuota(q.cle, q.jour), 'quota');
-}
+/** Un seul message par jour et par motif, même si l'abus continue. */
+const alerter = (deps: DependancesHttp, motif: MotifAbus, jour: string): Promise<void> => prevenir(deps, async () => {
+  if (deps.alerterAbus && await deps.stockage.prendreQuota(`alerte:${motif}`, jour, 1)) await deps.alerterAbus(motif);
+}, 'alerte_abus');
 
 const jetonDeLaRequete = (req: Requete): string | undefined => {
   const j = req.requete.jeton;
@@ -104,12 +100,13 @@ const ROUTES: Route[] = [
       if (!validation.ok) return probleme(422, 'donnees_invalides', 'Certaines informations sont à corriger.', { erreurs: validation.erreurs });
       const demande = validation.valeur;
       const idReservation = identifiantDepuisCle(idem.cle);
+      const jour = dateParis(maintenant);
 
       // Une demande rejouée avec la même clé retombe sur sa réservation, SANS repasser par Turnstile :
       // le jeton, à usage unique, a déjà été consommé par la première tentative.
       const existante = await deps.stockage.lireReservation(idReservation);
       if (existante && existante.statut === 'confirmee' && existante.creneauId === demande.creneauId && existante.empreinteEmail === empreinteEmail(demande.email)) {
-        return json(200, await vue(deps, existante), { 'idempotent-replayed': 'true' });
+        return { ...json(200, await vue(deps, existante), { 'idempotent-replayed': 'true' }), cookies: [cookieDeMarque(deps.secretJeton, nouvelleMarque(deps.secretJeton, idReservation, jour))] };
       }
 
       const verification = await deps.verifierTurnstile(demande.turnstile, req.ip);
@@ -118,21 +115,27 @@ const ROUTES: Route[] = [
         return probleme(422, 'turnstile_invalide', 'La vérification anti-robot a échoué.', { erreurs: { turnstile: 'La vérification anti-robot a échoué : rechargez la page.' } });
       }
 
-      // En plus de la limite par adresse e-mail : plusieurs adresses depuis le même appareil ou la même connexion.
-      // Seules les réservations abouties comptent.
-      const pris = await prendreQuotas(deps, quotasDe(deps.secretJeton, req.ip, req.entetes['user-agent'], dateParis(maintenant)));
-      if (!pris) {
-        deps.journal?.({ niveau: 'alerte', evenement: 'quota_atteint', idRequete: req.idRequete });
-        return probleme(429, 'limite_connexion', "Un échange a déjà été réservé depuis cet appareil ou cette connexion. Écrivez-nous à contact@horsfiltre.fr : on vous trouve un créneau.");
+      // Plusieurs adresses e-mail, une même personne : même appareil, même numéro ou même connexion (ADR-0013).
+      // La marque suit l'appareil quand il change de connexion ; les autres limites prennent le relais quand elle est effacée.
+      const marque = { ...(lireMarque(deps.secretJeton, req.cookies, jour) ?? nouvelleMarque(deps.secretJeton, idReservation, jour)), jour };
+      const occupation = await occuper(deps.stockage, limitesDe(deps.secretJeton, { email: demande.email, whatsapp: demande.whatsapp, marque, ip: req.ip }), idReservation, maintenant);
+      if (!occupation.ok && occupation.limite === 'email') return depuisErreurMetier(new ErreurMetier('trop_de_reservations'));
+      const essaisEpuises = occupation.ok && req.ip !== undefined && !(await deps.stockage.prendreQuota(cleEssais(deps.secretJeton, req.ip, jour), jour, MAX_ESSAIS_PAR_CONNEXION_ET_PAR_JOUR));
+      if (!occupation.ok || essaisEpuises) {
+        if (occupation.ok) await liberer(deps.stockage, occupation.places, idReservation);
+        deps.journal?.({ niveau: 'alerte', evenement: 'limite_atteinte', limite: occupation.ok ? 'essais' : occupation.limite, idRequete: req.idRequete });
+        await alerter(deps, 'refus', jour);
+        return probleme(429, 'limite_connexion', "Un échange est déjà prévu depuis cet appareil ou cette connexion. Écrivez-nous à contact@horsfiltre.fr : on vous trouve un créneau.");
       }
 
       try {
         const { reservation, jeton } = await reserverCreneau({ stockage: deps.stockage, maintenant: () => maintenant, secretJeton: deps.secretJeton }, demande, { id: idReservation });
         const origine = origineAutorisee(req.entetes.origin, deps.originesAutorisees);
         await prevenir(deps, deps.apresReservation && (() => deps.apresReservation!({ reservation, jeton, ...(origine ? { origine } : {}) })), 'reservation');
-        return json(201, await vue(deps, reservation));
+        if (!(await deps.stockage.prendreQuota('rythme', jour, RESERVATIONS_PAR_JOUR_AVANT_ALERTE).catch(() => true))) await alerter(deps, 'rythme', jour);
+        return { ...json(201, await vue(deps, reservation)), cookies: [cookieDeMarque(deps.secretJeton, marque)] };
       } catch (e) {
-        if (e instanceof ErreurMetier) await rendreQuotas(deps, pris);
+        if (e instanceof ErreurMetier) await liberer(deps.stockage, occupation.places, idReservation);
         if (e instanceof ErreurMetier) return depuisErreurMetier(e);
         throw e;
       }
@@ -163,8 +166,6 @@ const ROUTES: Route[] = [
         const r = await consulterReservation(service, jeton);
         if (r.id !== parametres[0]) return depuisErreurMetier(new ErreurMetier('jeton_invalide'));
         const annulee = await annulerReservation(service, jeton);
-        // Annuler depuis le même appareil rend la place : on peut tout de suite réserver un autre créneau.
-        await rendreQuotas(deps, quotasDe(deps.secretJeton, req.ip, req.entetes['user-agent'], dateParis(maintenant)));
         const origine = origineAutorisee(req.entetes.origin, deps.originesAutorisees);
         await prevenir(deps, deps.apresAnnulation && (() => deps.apresAnnulation!({ reservation: annulee, parAdministrateur: false, ...(origine ? { origine } : {}) })), 'annulation');
         return json(200, await vue(deps, annulee));
@@ -267,7 +268,9 @@ export function creerGestionnaire(deps: DependancesHttp): (req: Requete) => Prom
       deps.journal?.({ niveau: 'erreur', evenement: 'erreur_interne', idRequete: req.idRequete, route: nomRoute, erreur: e instanceof Error ? e.name : 'inconnue' });
       reponse = probleme(500, 'erreur_interne', "Une erreur s'est produite. Réessayez dans un instant.");
     }
-    reponse = { ...reponse, entetes: { ...reponse.entetes, ...cors } };
+    // Le site public, et lui seul, peut joindre la marque de l'appareil ; l'administration n'utilise aucun cookie.
+    const avecCookie = !cible?.admin && Object.keys(cors).length ? { 'access-control-allow-credentials': 'true' } : {};
+    reponse = { ...reponse, entetes: { ...reponse.entetes, ...cors, ...avecCookie } };
     let code: string | undefined;
     try { code = (JSON.parse(reponse.corps || 'null') as { code?: string } | null)?.code; } catch { /* corps vide */ }
     deps.journal?.({

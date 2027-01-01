@@ -53,7 +53,8 @@ export interface Stockage {
   /** Atomique : échoue avec `creneau_indisponible` si le créneau n'est plus libre. */
   reserver(creneauId: string, reservation: Reservation): Promise<void>;
   lireReservation(id: string): Promise<Reservation | undefined>;
-  compterReservationsActives(empreinteEmail: string): Promise<number>;
+  /** Réservations confirmées dont l'échange est encore à venir : un échange passé ne compte plus. */
+  compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number>;
   /** Atomique : la réservation passe à « annulée » et son créneau redevient libre. */
   annuler(reservationId: string): Promise<Reservation>;
   /** Atomique : le nouveau créneau est pris et l'ancien libéré, ou rien ne change. */
@@ -100,8 +101,13 @@ export interface Stockage {
 
   /** Prend une place dans le quota du jour. Atomique : faux si `maximum` est atteint, même quand les demandes arrivent ensemble. */
   prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean>;
-  /** Rend la place : la réservation n'a finalement pas eu lieu. */
-  rendreQuota(cle: string, jour: string): Promise<void>;
+
+  // Les places d'une même personne (limites.mts) : chacune porte la réservation qui l'occupe.
+  lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined>;
+  /** Atomique : vrai si la place était vide, ou occupée par `ancien` exactement. */
+  prendrePlace(cle: string, reservationId: string, quand: string, ancien?: string): Promise<boolean>;
+  /** Sans effet si la place est occupée par une autre réservation. */
+  rendrePlace(cle: string, reservationId: string): Promise<void>;
 }
 
 export class StockageMemoire implements Stockage {
@@ -112,6 +118,7 @@ export class StockageMemoire implements Stockage {
   readonly absences = new Map<string, Absence>();
   readonly rappels = new Set<string>();
   readonly quotas = new Map<string, number>();
+  readonly places = new Map<string, { reservationId: string; priseLe: string }>();
   readonly injoignables = new Map<string, { motif: 'rebond' | 'plainte'; quand: string }>();
 
   async ecrireCreneaux(creneaux: readonly Creneau[]): Promise<void> {
@@ -136,8 +143,8 @@ export class StockageMemoire implements Stockage {
     const r = this.reservations.get(id);
     return r && { ...r };
   }
-  async compterReservationsActives(empreinteEmail: string): Promise<number> {
-    return [...this.reservations.values()].filter((r) => r.empreinteEmail === empreinteEmail && r.statut === 'confirmee').length;
+  async compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number> {
+    return [...this.reservations.values()].filter((r) => r.empreinteEmail === empreinteEmail && r.statut === 'confirmee' && r.debut > maintenant).length;
   }
   async annuler(reservationId: string): Promise<Reservation> {
     const r = this.reservations.get(reservationId);
@@ -249,9 +256,16 @@ export class StockageMemoire implements Stockage {
     this.quotas.set(`${jour}#${cle}`, n + 1);
     return true;
   }
-  async rendreQuota(cle: string, jour: string): Promise<void> {
-    const n = this.quotas.get(`${jour}#${cle}`) ?? 0;
-    if (n > 0) this.quotas.set(`${jour}#${cle}`, n - 1);
+  async lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined> {
+    return this.places.get(cle);
+  }
+  async prendrePlace(cle: string, reservationId: string, quand: string, ancien?: string): Promise<boolean> {
+    if (this.places.get(cle)?.reservationId !== ancien) return false;
+    this.places.set(cle, { reservationId, priseLe: quand });
+    return true;
+  }
+  async rendrePlace(cle: string, reservationId: string): Promise<void> {
+    if (this.places.get(cle)?.reservationId === reservationId) this.places.delete(cle);
   }
 }
 

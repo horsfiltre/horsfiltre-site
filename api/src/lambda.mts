@@ -24,6 +24,7 @@ export type EvenementApi = {
   rawPath: string;
   queryStringParameters?: Record<string, string | undefined>;
   headers?: Record<string, string | undefined>;
+  cookies?: string[];
   body?: string | null;
   isBase64Encoded?: boolean;
   requestContext: {
@@ -33,7 +34,7 @@ export type EvenementApi = {
   };
 };
 
-export type ReponseApi = { statusCode: number; headers: Record<string, string>; body: string };
+export type ReponseApi = { statusCode: number; headers: Record<string, string>; body: string; cookies?: string[] };
 
 /** L'identité vérifiée par API Gateway, s'il y en a une. Rien d'autre que le contexte de l'autorisation n'est lu. */
 export function identiteDepuisEvenement(evt: EvenementApi): Identite | undefined {
@@ -55,6 +56,7 @@ export function versRequete(evt: EvenementApi): Requete {
     requete: { ...(evt.queryStringParameters ?? {}) },
     entetes,
     corps,
+    ...(evt.cookies ? { cookies: evt.cookies } : {}),
     ip: adresseVisiteur(evt.requestContext.http.sourceIp, entetes['cf-connecting-ip']),
     idRequete: evt.requestContext.requestId,
     ...(identite ? { identite } : {}),
@@ -62,7 +64,7 @@ export function versRequete(evt: EvenementApi): Requete {
 }
 
 export function versReponseApi(r: Reponse): ReponseApi {
-  return { statusCode: r.statut, headers: r.entetes, body: r.corps };
+  return { statusCode: r.statut, headers: r.entetes, body: r.corps, ...(r.cookies ? { cookies: r.cookies } : {}) };
 }
 
 // ------------------------------------------------------------------------------------------------ configuration

@@ -47,7 +47,7 @@ export async function envoyerSurs(d: Pick<DependancesNotifications, 'envoyer' | 
 
 const sequenceIcs = (maintenant: Date): number => Math.floor(maintenant.getTime() / 1000);
 
-export function creerNotifications(d: DependancesNotifications): Required<Pick<DependancesHttp, 'apresReservation' | 'apresAnnulation' | 'apresReport'>> {
+export function creerNotifications(d: DependancesNotifications): Required<Pick<DependancesHttp, 'apresReservation' | 'apresAnnulation' | 'apresReport' | 'alerterAbus'>> {
   const base = (origine?: string) => origine ?? d.config.urlSite;
   const injoignable = async (r: Reservation, type: string): Promise<boolean> => {
     if (!(await d.stockage.adresseInjoignable(r.empreinteEmail))) return false;
@@ -57,6 +57,17 @@ export function creerNotifications(d: DependancesNotifications): Required<Pick<D
   const vers = (a: string, m: Message, ics?: Envoi['ics']): Envoi => ({ a, ...m, ...(ics ? { ics } : {}) });
 
   return {
+    async alerterAbus(motif) {
+      const constat = motif === 'refus'
+        ? 'Quelqu’un a voulu réserver plusieurs échanges depuis le même appareil, la même connexion ou le même numéro. Le site a refusé.'
+        : 'Il y a aujourd’hui plus de réservations que d’habitude. Rien n’est bloqué : vérifiez qu’il s’agit bien de personnes différentes.';
+      const suite = 'Ouvrez l’administration pour voir les réservations, et annulez celles qui vous semblent fausses : leurs heures redeviennent libres. Ce message part une fois par jour au plus.';
+      await envoyerSurs(d, 'alerte_abus', motif, async () => ({
+        a: d.config.copieInterne, sujet: motif === 'refus' ? 'Réservations : une série a été refusée' : 'Réservations : un rythme inhabituel',
+        texte: `${constat}\n\n${suite}`, html: `<p>${constat}</p><p>${suite}</p>`,
+      }));
+    },
+
     async apresReservation({ reservation: r, jeton, origine }) {
       const acc = await contenuAccompagnant(d.stockage, r).catch((e) => { d.journal({ niveau: 'erreur', evenement: 'courriel_echec', type: 'confirmation', reservationId: r.id, ...motifErreur(e) }); return undefined; });
       if (!acc) return;

@@ -24,7 +24,7 @@ export async function reserverCreneau(
 
   const empreinte = empreinteEmail(demande.email);
   if (await deps.stockage.adresseInjoignable(empreinte)) throw new ErreurMetier('adresse_injoignable');
-  if ((await deps.stockage.compterReservationsActives(empreinte)) >= MAX_RESERVATIONS_ACTIVES_PAR_EMAIL)
+  if ((await deps.stockage.compterReservationsActives(empreinte, maintenant.toISOString())) >= MAX_RESERVATIONS_ACTIVES_PAR_EMAIL)
     throw new ErreurMetier('trop_de_reservations');
 
   const reservation: Reservation = {

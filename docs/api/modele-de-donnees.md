@@ -11,6 +11,8 @@ Extension du chapitre 8 du document d'architecture v1.0 (table unique), pour le 
 | Absence | `ACCOMP#{id}` | `ABSENCE#{début ISO}#{id}` | |
 | Créneau | `ACCOMP#{id}` | `CRENEAU#{début ISO}` | GSI2, GSI5 |
 | Réservation | `RESA#{id}` | `META` | GSI2, GSI3 (si active) |
+| Place (ADR-0013) | `PLACE#{limite}:{empreinte}#{numéro}` | `PLACE` | |
+| Compteur du jour | `QUOTA#{nom}` | `{AAAA-MM-JJ}` | |
 
 Les dates sont des instants ISO 8601 en UTC, qui se trient correctement. Les identifiants de créneau, de règle et de réservation ont 26 caractères (alphabet de Crockford), comme dans le contrat d'API (`docs/api/reservations.openapi.yaml`).
 
@@ -23,7 +25,7 @@ Les dates sont des instants ISO 8601 en UTC, qui se trient correctement. Les ide
 | GSI5 | `CRENEAU#{id}`, `REGLE#{id}` ou `ABSENCE#{id}` | | retrouver un créneau, une règle ou une absence par son identifiant | clés seulement |
 
 - **Statuts de créneau** : `libre`, `reserve`, `ferme`. **Statuts de réservation** : `confirmee`, `annulee`.
-- **GSI3 est un index « creux »** : une réservation annulée perd ses attributs `GSI3PK` et `GSI3SK` et sort de l'index. Compter les réservations actives d'une adresse revient donc à compter les entrées de l'index qui commencent par son empreinte, sans filtre.
+- **GSI3 est un index « creux »** : une réservation annulée perd ses attributs `GSI3PK` et `GSI3SK` et sort de l'index. Compter les réservations actives d'une adresse revient donc à compter les entrées de l'index qui commencent par son empreinte et dont le début est à venir.
 - **L'adresse e-mail n'est jamais dans une clé** : on y met son empreinte (SHA-256 de l'adresse en minuscules). L'adresse elle-même n'est que dans la réservation.
 - **GSI5** existe parce que le visiteur ne transmet que l'identifiant du créneau (et l'administration celui d'une règle ou d'une absence), qui est un condensé de l'accompagnant et de l'heure et ne permet pas de retrouver les clés. L'index donne `PK` et `SK` ; la lecture et l'écriture se font ensuite sur la table, de façon cohérente.
 - GSI1 et GSI4 du document d'architecture (candidatures et dossiers) viendront avec Les Coulisses.
@@ -37,7 +39,7 @@ Les dates sont des instants ISO 8601 en UTC, qui se trient correctement. Les ide
 | **Réserver** | **une transaction** : le créneau passe de `libre` à `reserve` (condition : il est `libre`), la réservation est écrite (condition : elle n'existe pas) |
 | **Annuler** | **une transaction** : la réservation passe à `annulee` et quitte GSI3, le créneau redevient `libre` (condition : il porte bien cette réservation) |
 | **Reporter** | **une transaction** à trois éléments : nouveau créneau pris, ancien libéré, réservation mise à jour |
-| Réservations actives d'une adresse | requête GSI3 : `EMAIL`, préfixe `{empreinte}#` |
+| Réservations actives d'une adresse | requête GSI3 : `EMAIL`, de `{empreinte}#{maintenant}` à la fin : un échange passé ne compte plus |
 | Générer les créneaux d'une règle | écritures « si absent » : un créneau existant n'est jamais écrasé |
 | Réservations à venir (administration) | requête GSI2 sur `RESERVATIONS#confirmee`, début à partir de maintenant |
 | Règles et absences d'un accompagnant | requête sur `ACCOMP#{id}` avec le préfixe `REGLE#` ou `ABSENCE#` |
