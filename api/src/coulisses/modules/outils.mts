@@ -18,5 +18,3 @@ export const lienSur = (v: unknown): string | null | undefined => {
   try { const u = new URL(String(v).trim()); return u.protocol === 'https:' && !u.username && u.href.length <= 800 ? u.href : undefined; } catch { return undefined; }
 };
 export const version = (v: unknown) => { const n = Number(v ?? 0); return Number.isSafeInteger(n) && n >= 0 ? n : refuser('Rechargez la page, puis recommencez.'); };
-/** « Un patch à écrire », « 3 patchs à écrire », ou rien. */
-export const compte = (n: number, un: string, des: string): string[] => (n ? [n === 1 ? un : `${n} ${des}`] : []);

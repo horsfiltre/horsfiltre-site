@@ -2,7 +2,7 @@
 import { nouvelIdentifiant } from '../../../../shared/src/index.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
 import type { Candidature } from './candidatures.mts';
-import { compte, introuvable, ligne, objet, refuser, texteLong, version } from './outils.mts';
+import { introuvable, ligne, objet, refuser, texteLong, version } from './outils.mts';
 
 export const RESSENTIS = ['bien', 'moyen', 'difficile'] as const, SUITES = ['semaine', 'plus_tard', 'pas_dit'] as const;
 export type Retour = { ressenti: (typeof RESSENTIS)[number]; suite: (typeof SUITES)[number]; revoir: string | null; mot: string | null; le: string };
@@ -14,7 +14,6 @@ const liste = async ({ rayon, autre }: ContexteModule) => {
 
 export const entretiens: ModuleServeur = {
   id: 'entretiens', etat: 'ouvert', lit: ['candidatures'],
-  aFaire: async (c) => { const e = (await liste(c)).entretiens.filter((x) => Date.parse(x.debut) > c.maintenant.getTime() && !x.questions); return compte(e.length, 'Un entretien à préparer', 'entretiens à préparer'); },
   routes: {
     'GET ': liste,
     'PUT /retour': async ({ rayon, corps, maintenant }) => {

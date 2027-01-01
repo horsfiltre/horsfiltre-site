@@ -210,17 +210,17 @@ test('CV d’une candidature : le code devient une page, le candidat confirme, e
   const appels: string[] = [], m = await monde({ fabrique: moteur({ appels }) }), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/cv', A = `/v1/admin/candidats/${id}/m`;
   const c = (await m.appel('POST', '/v1/coulisses/m/candidatures', { entreprise: 'Atelier Nord', poste: 'P', offre: 'Le candidat ne colle plus le descriptif', etape: 'a_relire' }, { cookie })).json;
   assert.equal(c.etape, 'a_relire'); assert.deepEqual(c.documents, {});
-  const faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json[0].aFaire;
+  const faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json[0].aFaire.map((t: any) => t.quoi);
   assert.deepEqual(await faire(), [], 'sans CV, rien à relire encore');
   const casse = (await m.appel('POST', `${u}/fabriquer`, { code: TEX.replace('Lina', '\\casse') }, { cookie })).json; assert.equal(casse.ok, false); assert.equal(casse.ligne, 3);
   const f = (await m.appel('POST', `${u}/fabriquer`, { code: TEX }, { cookie })).json; assert.ok(f.ok); assert.equal(f.pdf, PDF);
   await m.appel('POST', `${u}/fabriquer`, { code: TEX }, { cookie }); assert.equal(appels.length, 2, 'le même code ne se refait pas');
   const v = (await m.appel('PUT', `${u}/confirmer`, { empreinte: f.empreinte, candidatureId: c.id, version: 0, vignette: 'data:image/svg+xml;base64,AAAA', analyse: [{ demande: 'Projet', mots: 'Suivre un projet', poids: 'urgent', preuve: null, pirate: '<script>' }, 'x', { demande: 'sans mots' }] }, { cookie })).json;
   assert.equal(v.actuelle.empreinte, f.empreinte); assert.deepEqual(v.analyse, [{ demande: 'Projet', mots: 'Suivre un projet', poids: 'souhaite', preuve: null, question: null }]); assert.equal(v.vignette, null, 'une image qui n’en est pas une est écartée');
-  assert.deepEqual(await faire(), ['Un CV à relire']);
+  assert.deepEqual(await faire(), ['relire']);
   const lu = (await m.appel('POST', `${u}/lire`, { empreinte: f.empreinte }, { cookie })).json; assert.equal(lu.pdf, PDF); assert.equal(lu.code, undefined, 'le candidat ne voit que la page');
   assert.equal((await m.appel('POST', `${A}/cv/lire`, { empreinte: f.empreinte }, admin)).json.code, TEX, 'l’équipe voit aussi le code');
-  await m.appel('PUT', `${A}/cv/vu`, { id: c.id }, admin); assert.deepEqual(await faire(), ['Un feu vert à donner']);
+  await m.appel('PUT', `${A}/cv/vu`, { id: c.id }, admin); assert.deepEqual(await faire(), ['feu_vert']);
   const feu = (await m.appel('PUT', `${A}/candidatures/feu-vert`, { id: c.id, version: c.version }, admin)).json; assert.equal(feu.etape, 'prete'); assert.deepEqual(await faire(), []);
   assert.equal((await m.appel('PUT', '/v1/coulisses/m/candidatures/etape', { id: c.id, etape: 'prete', version: feu.version }, { cookie })).statut, 422, 'le feu vert ne se donne pas tout seul');
   assert.equal((await m.appel('PUT', '/v1/coulisses/m/candidatures/etape', { id: c.id, etape: 'envoyee', version: feu.version }, { cookie })).json.etape, 'envoyee');
@@ -228,11 +228,11 @@ test('CV d’une candidature : le code devient une page, le candidat confirme, e
 });
 test('offre : le candidat donne le lien, l’équipe imprime, le candidat relit, et personne d’autre', async () => {
   const m = await monde(), id = await m.ouvrir('Lina'); await m.ouvrir('Sam'); const lina = await m.entrer('lina@exemple.fr'), sam = await m.entrer('sam@exemple.fr'), u = '/v1/coulisses/m/candidatures', A = `/v1/admin/candidats/${id}/m/candidatures`;
-  const c = (await m.appel('POST', u, { entreprise: 'Atelier Nord', poste: 'P', lien: 'https://exemple.fr/offre', etape: 'a_relire' }, { cookie: lina })).json, faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json.find((x: any) => x.id === id).aFaire;
-  assert.deepEqual(await faire(), ['Une offre à imprimer']); assert.equal((await m.appel('POST', `${u}/impression`, { id: c.id }, { cookie: lina })).statut, 404);
+  const c = (await m.appel('POST', u, { entreprise: 'Atelier Nord', poste: 'P', lien: 'https://exemple.fr/offre', etape: 'a_relire' }, { cookie: lina })).json, faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json.find((x: any) => x.id === id).aFaire.map((t: any) => t.quoi);
+  assert.deepEqual(await faire(), ['offre']); assert.equal((await m.appel('POST', `${u}/impression`, { id: c.id }, { cookie: lina })).statut, 404);
   const deposer = async (e: string, pdf: string) => { const p = pdf.match(/.{1,90000}/g)!; for (const [i, morceau] of p.entries()) assert.equal((await m.appel('PUT', `${A}/impression/morceau`, { id: c.id, empreinte: e, i, morceau }, admin)).statut, 200); return p.length; };
   const E = 'a'.repeat(40), gros = `JVBERi${'A'.repeat(2_500_000)}`, n = await deposer(E, gros);
-  assert.deepEqual(await faire(), ['Une offre à imprimer'], 'un dépôt pas fini ne compte pas');
+  assert.deepEqual(await faire(), ['offre'], 'un dépôt pas fini ne compte pas');
   assert.equal((await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: E, morceaux: n + 1, pages: 3, texte: 'x' }, admin)).statut, 409);
   assert.equal((await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: E, morceaux: n, pages: 3, texte: 'Vous coordonnez.' }, admin)).statut, 200); assert.deepEqual(await faire(), []);
   let pdf = '', de: number | null = 0; while (de !== null) { const r: any = (await m.appel('POST', `${u}/impression`, { id: c.id, de }, { cookie: lina })).json; assert.ok(r.pdf.length < 4_000_000); pdf += r.pdf; de = r.suite; } assert.equal(pdf, gros);
@@ -241,6 +241,22 @@ test('offre : le candidat donne le lien, l’équipe imprime, le candidat relit,
   for (const mauvais of [{ i: 0, morceau: 'PGh0bWw+' }, { i: 1, morceau: '<script>' }, { i: 80, morceau: 'AAAA' }, { i: 1, morceau: 'A'.repeat(100_001) }, { i: 0, morceau: 'JVBERi', empreinte: '../x' }]) assert.equal((await m.appel('PUT', `${A}/impression/morceau`, { id: c.id, empreinte: E, ...mauvais }, admin)).statut, 422);
   const F = 'b'.repeat(40); await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: F, morceaux: await deposer(F, 'JVBERiAAAA'), pages: 1, texte: '' }, admin);
   const cles = [...m.magasin.tiroirs.get(`CAND#${id}`)!.values()].filter((x) => x.cle.includes('#p-')); assert.equal(cles.length, 1, 'l’ancienne impression ne traîne pas'); assert.ok(!cles[0]!.expireLe);
+});
+test('à traiter : tous les candidats mélangés, dans l’ordre voulu, et « plus tard » ne cache que la chose remise', async () => {
+  const m = await monde({ fabrique: moteur() }), L = await m.ouvrir('Lina'), S = await m.ouvrir('Sam'), lina = await m.entrer('lina@exemple.fr'), sam = await m.entrer('sam@exemple.fr'), u = '/v1/coulisses/m';
+  const voir = async () => (await m.appel('GET', '/v1/admin/a-traiter', undefined, admin)).json.choses.filter((x: any) => x.type === 'tache').map((x: any) => `${x.tache.prenom} ${x.tache.titre} ${x.tache.quoi}`);
+  const creer = async (cookie: string, entreprise: string, x = {}) => (await m.appel('POST', `${u}/candidatures`, { entreprise, poste: 'P', ...x }, { cookie })).json;
+  await creer(lina, 'Nord'); m.avancer(1000); const verne = await creer(sam, 'Verne', { etape: 'a_relire', lien: 'https://exemple.fr/o' }); m.avancer(1000); const delta = await creer(lina, 'Delta', { etape: 'a_relire' });
+  assert.deepEqual(await voir(), ['Sam Verne offre', 'Lina Nord patch']);
+  const f = (await m.appel('POST', `${u}/cv/fabriquer`, { code: TEX }, { cookie: lina })).json; await m.appel('PUT', `${u}/cv/confirmer`, { empreinte: f.empreinte, candidatureId: delta.id, version: 0 }, { cookie: lina });
+  await m.appel('PUT', `${u}/cv/aide`, { candidatureId: verne.id, code: TEX, ligne: 1, dit: 'x' }, { cookie: sam });
+  assert.deepEqual(await voir(), ['Sam Verne bloque', 'Lina Delta relire', 'Lina Nord patch'], 'une seule chose par offre, la plus pressée');
+  const P = `/v1/admin/candidats/${L}/m/candidatures`; assert.equal((await m.appel('PUT', `${P}/plus-tard`, { id: delta.id }, admin)).statut, 200);
+  assert.deepEqual(await voir(), ['Sam Verne bloque', 'Lina Nord patch']); assert.ok((await m.appel('GET', P, undefined, admin)).json.taches.find((t: any) => t.candidatureId === delta.id).jusqua, 'la fiche dit quand elle revient');
+  await m.appel('PUT', `${u}/cv/aide`, { candidatureId: delta.id, code: TEX, ligne: 1, dit: 'x' }, { cookie: lina }); assert.ok((await voir()).includes('Lina Delta bloque'), 'un blocage passe devant « plus tard »');
+  await m.appel('PUT', `${P}/plus-tard`, { id: delta.id }, admin); m.avancer(2 * 3_600_000 + 1000); assert.ok((await voir()).includes('Lina Delta bloque'), 'deux heures après, elle revient');
+  assert.deepEqual((await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json.find((x: any) => x.id === S).aFaire.map((t: any) => t.titre), ['Verne'], 'la fiche de Sam ne montre que Sam');
+  assert.equal((await m.appel('PUT', `${u}/candidatures/plus-tard`, { id: delta.id }, { cookie: lina })).statut, 404);
 });
 test('CV corrigé par l’équipe : rien ne change chez le candidat tant qu’il n’a pas confirmé', async () => {
   const m = await monde({ fabrique: moteur() }), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/cv', A = `/v1/admin/candidats/${id}/m/cv`, autre = TEX.replace('Lina', 'Lina Exemple');
@@ -277,7 +293,7 @@ test('CV bloqué : l’équipe reçoit le code et la faute, et la demande dispar
   const m = await monde({ fabrique: moteur() }), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/cv', A = `/v1/admin/candidats/${id}/m/cv`;
   const c = (await m.appel('POST', '/v1/coulisses/m/candidatures', { entreprise: 'A', poste: 'P', etape: 'a_relire' }, { cookie })).json;
   assert.equal((await m.appel('PUT', `${u}/aide`, { candidatureId: c.id, code: TEX, ligne: 3, dit: 'Commande inconnue' }, { cookie })).statut, 200);
-  assert.deepEqual((await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json[0].aFaire, ['Un CV bloqué']);
+  assert.deepEqual((await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json[0].aFaire.map((t: any) => t.quoi), ['bloque']);
   const { aides } = (await m.appel('GET', A, undefined, admin)).json; assert.equal(aides[0].code, TEX); assert.equal((await m.appel('GET', u, undefined, { cookie })).json.aides, undefined);
   const f = (await m.appel('POST', `${A}/fabriquer`, { code: TEX }, admin)).json; await m.appel('PUT', `${A}/proposer`, { empreinte: f.empreinte, candidatureId: c.id }, admin);
   assert.deepEqual((await m.appel('GET', A, undefined, admin)).json.aides, []);
@@ -319,11 +335,11 @@ test('messages : un double envoi n’en fait qu’un, et « nouveau » s’étei
 
 test('administration : chaque module dit ce qui attend l’équipe, et un module en panne se tait sans bloquer la liste', async () => {
   const panne = MODULES.map((x) => (x.id === 'entretiens' ? { ...x, aFaire: async () => { throw new Error('x'); } } : x)), m = await monde({ modules: panne }), id = await m.ouvrir(), cookie = await m.entrer();
-  const faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, { admin: true })).json[0].aFaire;
+  const faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, { admin: true })).json[0].aFaire.map((t: any) => t.quoi);
   assert.deepEqual(await faire(), []);
   const { json: c } = await m.appel('POST', '/v1/coulisses/m/candidatures', { entreprise: 'Atelier Nord', poste: 'Assistante' }, { cookie });
   await m.appel('POST', '/v1/coulisses/m/messages', { texte: 'Bonjour', envoi: 'envoi-0001' }, { cookie });
-  assert.deepEqual(await faire(), ['Un patch à écrire', 'Un message']);
+  assert.deepEqual(await faire(), ['message', 'patch']);
   await m.appel('PUT', `/v1/admin/candidats/${id}/m/candidatures/document`, { id: c.id, quoi: 'patch', texte: 'Bonjour.', version: 0 }, { admin: true });
   await m.appel('PUT', `/v1/admin/candidats/${id}/m/messages/lu`, {}, { admin: true });
   assert.deepEqual(await faire(), []); assert.ok(m.journal.some((e) => e.evenement === 'module_en_echec'));

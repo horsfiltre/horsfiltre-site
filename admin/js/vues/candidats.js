@@ -4,6 +4,7 @@ import { RECHERCHES } from '../mots.js';
 import { dateParis, heureParis, heureTexte, instantParis, libelleCourt } from '../paris.js';
 import { messageErreur } from '../api.js';
 import { atelier } from '../atelier.js';
+import { adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js';
 import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
 
@@ -14,24 +15,26 @@ const pluriel = (n, un, des) => (n > 1 ? `${n} ${des}` : un);
 const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
 const venue = (c) => (c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
 
-export const monter = (el, ctx, id) => (id ? dossier(el, ctx, id) : liste(el, ctx));
+/** `#candidats` : la liste. `#candidats/<candidat>` : sa fiche. `#candidats/<candidat>/<offre>` : une de ses offres. */
+export const monter = (el, ctx, detail) => { const [id, quoi] = detail.split('/'), partie = ['messages', 'cv'].includes(quoi); return id ? dossier(el, ctx, id, partie ? undefined : quoi, partie ? quoi : undefined) : liste(el, ctx); };
 
 async function liste(el, ctx) {
   const tous = await ctx.api.get('/v1/admin/candidats'), n = tous.filter((c) => c.aFaire.length).length;
-  const noms = ['Tout est écrit.', 'Une personne vous attend.'], titre = !tous.length ? 'Vos candidats.' : noms[n] ?? `${n} personnes vous attendent.`;
+  const noms = ['Vos candidats.', 'Une personne vous attend.'], titre = !tous.length ? 'Vos candidats.' : noms[n] ?? `${n} personnes vous attendent.`;
   el.append(h('h2', { class: 'grand centre' }, titre));
   if (!tous.length) { el.append(h('p', { class: 'sous centre' }, 'Dites oui à quelqu’un après un échange : Les Coulisses s’ouvrent pour lui, et son dossier arrive ici.')); return; }
-  el.append(h('div', { class: 'personnes' }, tous.map((c) => h('a', { class: `personne${c.aFaire.length ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, c.aFaire.length ? c.aFaire.map((t, i) => (i ? t[0].toLocaleLowerCase('fr') + t.slice(1) : t)).join(', ') : venue(c))))));
+  // Un point rouge dit d'entrer ; le reste de la carte dit pourquoi. Jamais le détail de tout ce qui attend : c'est dans la fiche.
+  el.append(h('div', { class: 'personnes' }, tous.map((c) => { const [t, ...reste] = c.aFaire; return h('a', { class: `personne${t ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, t ? `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}${reste.length ? `, et ${reste.length === 1 ? 'une autre chose' : `${reste.length}\u00a0autres`}` : ''}` : venue(c))); })));
 }
 
-async function dossier(el, ctx, id) {
+async function dossier(el, ctx, id, offre, partie) {
   const base = `/v1/admin/candidats/${encodeURIComponent(id)}`, m = (module, chemin = '') => `${base}/m/${module}${chemin}`;
   const c = (await ctx.api.get('/v1/admin/candidats')).find((x) => x.id === id);
   if (!c) { el.append(h('h2', { class: 'grand centre' }, 'Ce dossier n’existe plus.'), h('p', { class: 'centre' }, h('a', { class: 'lien', href: '#candidats' }, 'Revenir aux candidats'))); return undefined; }
   let d = {};
-  const blocs = { ecrire: h('section', { class: 'bloc' }), cv: h('section', { class: 'bloc' }), entretiens: h('section', { class: 'bloc' }), messages: h('section', { class: 'bloc' }), bloquait: h('section', { class: 'bloc' }), argent: h('section', { class: 'bloc' }), acces: h('section', { class: 'bloc' }) };
-  el.append(h('a', { class: 'lien retour', href: '#candidats' }, 'Tous les candidats'), h('h2', { class: 'grand centre' }, c.prenom), h('p', { class: 'sous centre' }, `${RECHERCHES[c.recherche] ?? c.recherche}. ${venue(c)}.`),
-    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs.ecrire, blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)));
+  const blocs = { ecrire: h('section', { class: 'offres-c' }), cv: h('section', { class: 'bloc' }), entretiens: h('section', { class: 'bloc' }), messages: h('section', { class: 'bloc' }), bloquait: h('section', { class: 'bloc' }), argent: h('section', { class: 'bloc' }), acces: h('section', { class: 'bloc' }) };
+  if (offre) { blocs.ecrire.className = 'offre-o'; el.append(h('div', { class: 'haut-o' }, h('a', { class: 'lien retour vers-fiche', href: `#candidats/${id}`, 'aria-label': `${c.prenom}, retour à sa fiche` }, c.prenom), blocs.nav = h('div', { class: 'nav-o' })), blocs.ecrire); } else el.append(h('a', { class: 'lien retour', href: '#candidats' }, 'Tous les candidats'), h('h2', { class: 'grand centre' }, c.prenom), h('p', { class: 'sous centre' }, `${RECHERCHES[c.recherche] ?? c.recherche}. ${venue(c)}.`), blocs.ecrire,
+    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)));
 
   const essayer = async (bouton, faire, fait) => { bouton.disabled = true; try { await faire(); if (fait) ctx.annoncer(fait); } catch (e) { ctx.signaler(e); } finally { bouton.disabled = false; } };
   const ligne = (nom, sous, geste, manque) => h('button', { type: 'button', class: `rangee-d${manque ? ' manque' : ''}`, onclick: geste }, h('b', {}, nom), h('span', {}, sous));
@@ -43,19 +46,68 @@ async function dossier(el, ctx, id) {
   }
 
   // -------------------------------------------------------------------------------- les candidatures
+  let combien = null;
   async function lireCandidatures() {
-    d.candidatures = (await ctx.api.get(m('candidatures'))).candidatures;
-    const fini = (x) => ['refusee', 'signee'].includes(x.etape), avantEnvoi = (x) => ['a_relire', 'prete'].includes(x.etape), sansPatch = (x) => !x.documents.patch && !fini(x) && !avantEnvoi(x);
-    const cvDe = (x) => d.cv.offres?.find((v) => v.candidatureId === x.id), bloque = (x) => d.cv.aides?.some((a) => a.id === x.id);
-    const dit = (x) => { const v = cvDe(x); return bloque(x) ? `${c.prenom} est bloqué sur une ligne` : !v ? 'Pas encore de CV' : v.aLire ? 'Nouveau, à lire' : v.proposee ? `En attente de la réponse de ${c.prenom}` : x.etape === 'a_relire' ? 'Lu, feu vert à donner' : `Confirmé, ${libelleCourt(v.actuelle.le)}`; };
-    const cvAttend = (x) => bloque(x) || cvDe(x)?.aLire || (x.etape === 'a_relire' && cvDe(x)?.actuelle && !cvDe(x).proposee), aImprimer = (x) => Boolean(x.lien) && !x.impression && !fini(x), i = d.candidatures.filter(aImprimer).length, n = d.candidatures.filter(cvAttend).length, k = d.candidatures.filter(sansPatch).length;
-    const phrase = [i ? pluriel(i, 'une offre à imprimer', 'offres à imprimer') : null, n ? pluriel(n, 'un CV à lire', 'CV à lire') : null, k ? pluriel(k, 'un patch à écrire', 'patchs à écrire') : null].filter(Boolean).join(', ');
-    blocs.ecrire.replaceChildren(h('h3', {}, phrase ? `${phrase[0].toLocaleUpperCase('fr')}${phrase.slice(1)}.` : 'Ses candidatures.'),
-      h('div', { class: 'offres-d' }, [...d.candidatures].sort((a, b) => Number(aImprimer(b)) - Number(aImprimer(a)) || Number(cvAttend(b)) - Number(cvAttend(a)) || Number(sansPatch(b)) - Number(sansPatch(a))).map((x) => {
-        const faits = DOCUMENTS.filter(([q]) => x.documents[q]).map(([, t]) => t);
-        return h('article', {}, h('p', { class: 'offre-t' }, h('b', {}, x.entreprise), h('span', {}, `${x.poste}. ${ETAPES[x.etape]}.`)), h('div', {}, h('button', { type: 'button', class: aImprimer(x) ? 'attend' : '', onclick: () => ouvrirOffre(x) }, h('b', {}, 'L’offre'), h('span', {}, x.impression ? `Gardée, ${libelleCourt(x.impression.le)}` : x.lien ? 'À imprimer' : 'Pas de lien')), h('button', { type: 'button', class: cvAttend(x) ? 'attend' : '', onclick: () => ouvrirCvDe(x) }, h('b', {}, 'Son CV'), h('span', {}, dit(x))), h('button', { type: 'button', class: sansPatch(x) ? 'attend' : '', onclick: () => ouvrirCandidature(x) }, h('b', {}, 'Son dossier'), h('span', {}, faits.length ? faits.join(', ') : 'Rien d’écrit'))));
-      })),
-      ajouter('Ajouter une candidature', () => { const e = h('input', { maxlength: '80', autocomplete: 'off' }), p = h('input', { maxlength: '120', autocomplete: 'off' }), l = h('input', { type: 'url', placeholder: 'https://', autocomplete: 'off' }); demander('Une candidature', [champ('Entreprise', e), champ('Poste', p), champ('Lien de l’offre, facultatif', l)], 'Ajouter', async () => { const x = await ctx.api.post(m('candidatures'), { entreprise: e.value, poste: p.value, lien: l.value }); await lireCandidatures(); setTimeout(() => ouvrirCandidature(x)); }); }));
+    Object.assign(d, await ctx.api.get(m('candidatures')));
+    if (offre) montrerOffre(); else montrerListe();
+    // Une chose vient d'être réglée, ou repoussée : le nombre sur « À traiter » suit.
+    const n = d.taches.filter((t) => !t.jusqua).length; if (combien !== null && combien !== n) ctx.actualiserConflits(); combien = n;
+  }
+  const cvDe = (x) => d.cv.offres?.find((v) => v.candidatureId === x.id), tacheDe = (x) => d.taches.find((t) => t.candidatureId === x.id), aTitre = (t) => (t.jusqua ? `Revient à ${heureTexte(t.jusqua)}` : depuis(t));
+  const plusTard = (t) => h('button', { type: 'button', class: 'tard', onclick: (e) => essayer(e.currentTarget, async () => { await ctx.api.put(m('candidatures', '/plus-tard'), { id: t.candidatureId }); await lireCandidatures(); }, 'Elle revient dans deux heures.') }, 'Plus tard');
+  /** Le bouton d'une chose à faire ouvre directement l'écran où elle se règle. */
+  function agir(t) {
+    const x = d.candidatures.find((y) => y.id === t.candidatureId);
+    if (['bloque', 'relire', 'feu_vert'].includes(t.quoi)) return ouvrirCvDe(x);
+    if (t.quoi === 'offre') return ouvrirOffre(x);
+    if (t.quoi === 'entretien') return reglerEntretien(d.entretiens.find((e) => e.candidatureId === x.id && e.debut === t.depuis));
+    return ouvrirCandidature(x);
+  }
+
+  // Sa fiche : la chose la plus pressée en grand, puis une ligne par offre, rangées par « chez qui est la balle ? ».
+  let vue = null, cherche = '', toutes = false;
+  function montrerListe() {
+    const [t, ...suite] = d.taches.filter((y) => !y.jusqua), ou = Object.groupBy ? Object.groupBy(d.candidatures, (x) => chezQui(x, tacheDe(x), cvDe(x))) : d.candidatures.reduce((r, x) => { (r[chezQui(x, tacheDe(x), cvDe(x))] ??= []).push(x); return r; }, {});
+    const rangs = new Map(d.taches.map((y, i) => [y.candidatureId, i + (y.jusqua ? 1000 : 0)])), vous = (ou.vous ?? []).sort((a, b) => rangs.get(a.id) - rangs.get(b.id)).filter((x) => x.id !== t?.candidatureId);
+    const listes = [['vous', 'À vous', vous], ['candidat', `Chez ${c.prenom}`, ou.candidat ?? []], ['eux', 'Chez eux', ou.eux ?? []], ['fini', 'Finies', ou.fini ?? []]].filter(([k, , l]) => l.length || k !== 'fini');
+    if (!listes.some(([k, , l]) => k === vue && l.length)) vue = (listes.find(([, , l]) => l.length) ?? listes[0])[0];
+    const sous = (x) => { const y = tacheDe(x), v = cvDe(x); return y ? quoiFaire(y) : v?.proposee ? 'Doit confirmer votre correction' : x.etape === 'a_relire' ? 'Prépare son CV' : x.etape === 'prete' ? 'Doit envoyer sa candidature' : ETAPES[x.etape]; };
+    const rang = (x) => { const y = tacheDe(x); return h('a', { class: `ligne-o${y && !y.jusqua ? ' attend' : ''}`, href: `#candidats/${id}/${x.id}` }, h('b', {}, x.entreprise), h('span', {}, sous(x)), h('time', {}, y ? aTitre(y) : depuis({ depuis: x.bougeLe }))); };
+    const lignes = h('div', { class: 'lignes-o' }), plus = h('button', { type: 'button', class: 'lien', onclick: () => { toutes = true; remplir(); } });
+    const onglets = h('div', { class: 'balle', role: 'group', 'aria-label': 'Chez qui est la balle ?' }, listes.map(([k, nom, l]) => h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => { vue = k; toutes = false; remplir(); } }, nom, h('i', {}, String(l.length)))));
+    const remplir = () => {
+      const q = cherche.trim().toLocaleLowerCase('fr'), l = q ? d.candidatures.filter((x) => `${x.entreprise} ${x.poste}`.toLocaleLowerCase('fr').includes(q)) : listes.find(([k]) => k === vue)[2], n = toutes || q ? l.length : Math.min(l.length, 8);
+      [...onglets.children].forEach((b, i) => b.setAttribute('aria-pressed', String(!q && listes[i][0] === vue))); onglets.hidden = Boolean(q);
+      lignes.replaceChildren(...l.slice(0, n).map(rang), ...(l.length ? [] : [h('p', { class: 'discret' }, q ? 'Aucune entreprise à ce nom.' : vue === 'vous' && t ? 'Rien d’autre ne vous attend.' : 'Rien ici.')])); plus.hidden = n >= l.length; plus.textContent = `Voir les ${l.length - n} autres`;
+    };
+    const champCherche = d.candidatures.length > 6 ? h('input', { class: 'cherche-o', type: 'search', placeholder: 'Chercher une entreprise', 'aria-label': 'Chercher une entreprise', autocomplete: 'off', value: cherche, oninput: (e) => { cherche = e.target.value; remplir(); } }) : null;
+    blocs.ecrire.replaceChildren(...[t ? h('div', { class: `pile n${Math.min(suite.length, 2)}` }, h('section', { class: 'pressee' }, h('small', {}, `${suite.length ? `1 sur ${suite.length + 1}, ` : ''}${depuis(t)}`), h('h3', {}, t.titre), h('p', {}, `${quoiFaire(t)}. ${t.poste ?? ''}`), h('button', { type: 'button', class: 'clair', onclick: () => agir(t) }, geste(t)), plusTard(t))) : h('p', { class: 'rien-o' }, d.candidatures.length ? `Rien ne vous attend chez ${c.prenom}.` : `${c.prenom} n’a pas encore ajouté d’offre.`),
+      d.candidatures.length ? h('div', { class: 'bloc offres-b' }, champCherche, onglets, lignes, plus) : null, ajouterCandidature()].filter(Boolean)); remplir();
+    if (t && montree && montree !== `${t.candidatureId}:${t.quoi}` && !matchMedia('(prefers-reduced-motion: reduce)').matches) blocs.ecrire.querySelector('.pressee').animate([{ transform: 'translateY(26px) scale(.94)', opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.16,1,.3,1)' });
+    montree = t ? `${t.candidatureId}:${t.quoi}` : '';
+  }
+  let montree = '';
+  const ajouterCandidature = () => ajouter('Ajouter une candidature', () => { const e = h('input', { maxlength: '80', autocomplete: 'off' }), p = h('input', { maxlength: '120', autocomplete: 'off' }), l = h('input', { type: 'url', placeholder: 'https://', autocomplete: 'off' }); demander('Une candidature', [champ('Entreprise', e), champ('Poste', p), champ('Lien de l’offre, facultatif', l)], 'Ajouter', async () => { const x = await ctx.api.post(m('candidatures'), { entreprise: e.value, poste: p.value, lien: l.value }); setTimeout(() => { location.hash = `#candidats/${id}/${x.id}`; }); }); });
+
+  // Une offre : ses étapes dans l'ordre, et la vôtre allumée.
+  function montrerOffre() {
+    const x = d.candidatures.find((y) => y.id === offre);
+    if (!x) { blocs.ecrire.replaceChildren(h('h2', { class: 'grand centre' }, 'Cette offre n’existe plus.')); return; }
+    const t = tacheDe(x), v = cvDe(x), avantEnvoi = ['a_relire', 'prete'].includes(x.etape), fini = ['refusee', 'signee'].includes(x.etape), file = d.taches.filter((y) => !y.jusqua), ordre = file.some((y) => y.candidatureId === x.id) ? file.map((y) => y.candidatureId) : d.candidatures.map((y) => y.id), i = ordre.indexOf(x.id);
+    blocs.nav.replaceChildren(...(ordre.length < 2 ? [] : [h('span', {}, `${i + 1} sur ${ordre.length}`), ...[[-1, 'L’offre d’avant'], [1, 'L’offre d’après']].map(([p, nom]) => h('a', { class: p < 0 ? 'avant' : 'apres', 'aria-label': nom, href: `#candidats/${id}/${ordre[(i + p + ordre.length) % ordre.length]}` }))]));
+    const rdv = d.entretiens.filter((e) => e.candidatureId === x.id && !e.retour).sort((a, b) => a.debut.localeCompare(b.debut))[0];
+    const pas = [
+      { k: ['offre'], nom: 'L’offre', fait: Boolean(x.impression), dit: x.impression ? `Gardée, ${libelleCourt(x.impression.le)}` : x.lien ? 'À imprimer' : 'Pas de lien', faire: () => ouvrirOffre(x) },
+      { k: ['bloque', 'relire'], nom: 'Son CV', fait: Boolean(v?.actuelle) && !v.aLire && !v.proposee, dit: t?.quoi === 'bloque' ? 'Une ligne l’empêche d’avancer' : v?.aLire ? `Nouveau, ${depuis({ depuis: v.actuelle.le })}` : v?.proposee ? `${c.prenom} doit confirmer votre correction` : v?.actuelle ? `Confirmé, ${libelleCourt(v.actuelle.le)}` : 'Pas encore de CV', faire: () => ouvrirCvDe(x) },
+      avantEnvoi ? { k: ['feu_vert'], nom: 'Le feu vert', fait: x.etape === 'prete', dit: x.etape === 'prete' ? `${c.prenom} peut envoyer` : t?.quoi === 'feu_vert' ? 'Vous avez lu son CV' : 'Après le CV', faire: v?.actuelle ? () => ouvrirCvDe(x) : null } : null,
+      { k: ['patch'], nom: 'Le patch', fait: Boolean(x.documents.patch), dit: x.documents.patch ? `Chez ${c.prenom}` : avantEnvoi ? 'Après l’envoi' : 'À écrire', faire: () => ouvrirCandidature(x) },
+      rdv ? { k: ['entretien'], nom: rdv.type === 'technique' ? 'L’entretien technique' : 'L’entretien RH', fait: Boolean(rdv.questions), dit: `${quand(rdv.debut)}. ${rdv.questions ? 'Questions prêtes' : 'Questions à écrire'}`, faire: () => reglerEntretien(rdv) } : null,
+    ].filter(Boolean);
+    const suivante = file.find((y) => y.candidatureId !== x.id), autres = DOCUMENTS.filter(([k]) => k !== 'patch').map(([, n]) => n).join(', ');
+    blocs.ecrire.replaceChildren(h('h2', { class: 'grand centre' }, x.entreprise), h('p', { class: 'sous centre' }, `${x.poste}. ${ETAPES[x.etape]}.`),
+      h('div', { class: 'pas-o' }, pas.map((p) => { const ici = t && !t.jusqua && p.k.includes(t.quoi), texte = [h('b', {}, p.nom), h('span', {}, p.dit)]; return ici ? h('section', { class: 'ici' }, h('i', { 'aria-hidden': 'true' }), texte, h('button', { type: 'button', class: 'clair', onclick: p.faire }, geste(t)), plusTard(t)) : h('button', { type: 'button', class: p.fait ? 'fait' : '', disabled: !p.faire, onclick: p.faire }, h('i', { 'aria-hidden': 'true' }), texte); })),
+      t && !t.jusqua ? '' : h('div', { class: 'apres-o' }, h('p', {}, t ? `Elle revient à ${heureTexte(t.jusqua)}.` : fini ? 'Cette candidature est finie.' : 'Rien à faire ici pour vous.'), suivante ? h('a', { class: 'principal', href: adresse(id, suivante) }, `Ensuite, ${suivante.titre}`) : h('a', { class: 'principal', href: '#a-traiter' }, 'Revenir à À traiter')),
+      h('button', { type: 'button', class: 'lien centre-o', onclick: () => ouvrirCandidature(x) }, autres));
   }
   const ouvrirOffre = (x) => imprimer({
     titre: x.entreprise, sous: `L’offre. ${x.poste}`, prenom: c.prenom, lien: x.lien, impression: x.impression, fermer: lireCandidatures,
@@ -109,7 +161,9 @@ async function dossier(el, ctx, id) {
 
   // -------------------------------------------------------------------------------- les entretiens
   async function lireEntretiens() {
-    d.entretiens = (await ctx.api.get(m('entretiens'))).entretiens;
+    d.entretiens = (await ctx.api.get(m('entretiens'))).entretiens; dessinerEntretiens();
+  }
+  function dessinerEntretiens() {
     const dit = { bien: 'Ça s’est bien passé', moyen: 'Moyen', difficile: 'Difficile' }, suite = { semaine: 'réponse cette semaine', plus_tard: 'réponse plus tard', pas_dit: 'aucune date donnée' };
     blocs.entretiens.replaceChildren(h('h3', {}, 'Ses entretiens.'), h('div', { class: 'liste-d' }, d.entretiens.map((e) => ligne(e.entreprise, e.retour ? `${dit[e.retour.ressenti]}, ${suite[e.retour.suite]}${e.retour.mot ? `. « ${e.retour.mot} »` : ''}` : `${quand(e.debut)}. ${e.questions ? 'Questions prêtes' : 'Questions à écrire'}`, () => reglerEntretien(e), !e.retour && !e.questions && Date.parse(e.debut) > Date.now()))),
       d.candidatures.length ? ajouter('Ajouter un entretien', () => reglerEntretien()) : h('p', { class: 'discret' }, 'Ajoutez d’abord une candidature.'));
@@ -120,7 +174,7 @@ async function dossier(el, ctx, id) {
     const q = h('textarea', { rows: '8', placeholder: 'Parlez-moi de vous.\nSa réponse, en dessous.\n\nPourquoi nous ?\nSa réponse.' }); q.value = e?.questions ?? '';
     demander(e ? e.entreprise : 'Un entretien', [champ('Entreprise', qui), champ('Avec', type), h('div', { class: 'deux-c' }, champ('Jour', jour), champ('Heure', heure)), champ('Où', lieu), champ('À répéter : une question, sa réponse, une ligne vide', q)], 'Enregistrer', async () => {
       const debut = jour.value && heure.value ? new Date(instantParis(jour.value, heure.value)).toISOString() : '';
-      await ctx.api.put(m('entretiens'), { ...(e ? { id: e.id, version: e.version } : { candidatureId: qui.value }), type: type.value, debut, lieu: lieu.value, questions: q.value }); await lireEntretiens(); ctx.annoncer(`C’est chez ${c.prenom}.`);
+      await ctx.api.put(m('entretiens'), { ...(e ? { id: e.id, version: e.version } : { candidatureId: qui.value }), type: type.value, debut, lieu: lieu.value, questions: q.value }); await lireEntretiens(); await lireCandidatures(); ctx.annoncer(`C’est chez ${c.prenom}.`);
     });
   }
 
@@ -159,8 +213,9 @@ async function dossier(el, ctx, id) {
   // Une partie en panne le dit chez elle ; les autres restent utilisables.
   const poser = async (bloc, lire) => { try { await lire(); } catch (e) { if (e.statut === 401) throw e; bloc.replaceChildren(h('p', { class: 'discret' }, messageErreur(e)), ajouter('Réessayer', () => poser(bloc, lire))); } };
   montrerAcces(c);
-  d = { candidatures: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
-  await Promise.all([poser(blocs.cv, lireCv).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, lireEntretiens)), lireMessages().catch(ctx.signaler), poser(blocs.bloquait, lireParcours)]);
-  const minuteur = setInterval(() => { if (!document.hidden) lireMessages().catch(() => {}); }, RELIRE_MS);
+  d = { candidatures: [], taches: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
+  await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : lireMessages().catch(ctx.signaler), offre ? null : poser(blocs.bloquait, lireParcours)]);
+  if (partie) requestAnimationFrame(() => blocs[partie].scrollIntoView({ block: 'start', behavior: 'instant' }));
+  const minuteur = setInterval(() => { if (!document.hidden && !offre) lireMessages().catch(() => {}); }, RELIRE_MS);
   return () => { clearInterval(minuteur); document.querySelector('dialog.ecrire')?.remove(); };
 }

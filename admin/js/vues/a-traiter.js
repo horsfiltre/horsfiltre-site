@@ -4,28 +4,32 @@ import { demanderAnnulation } from '../annulation.js';
 import { RECHERCHES, dateCourte, lienWhatsapp, motJour, phrase, titreTableau } from '../mots.js';
 import { heureTexte, libelleJour } from '../paris.js';
 import { messageErreur } from '../api.js';
+import { adresse, depuis, geste, quoiFaire } from '../taches.js';
 
-const LIGNES_MIN = 5, RELIRE_MS = 60_000, APPUI_MS = 1000;
+/** Au-delà, la suite attend derrière un bouton : on règle d'abord les premières. */
+const LIGNES_MIN = 5, LIGNES_MAX = 8, RELIRE_MS = 60_000, APPUI_MS = 1000;
 const grand = matchMedia('(min-width: 980px)');
 const calme = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const attendre = (ms) => new Promise((ok) => setTimeout(ok, calme() ? 0 : ms));
 const vibrer = (v) => { try { navigator.vibrate?.(v); } catch { /* sans vibreur */ } };
-const cleDe = (c) => (c ? `${c.type}:${c.reservation?.id ?? ''}` : '');
+const cleDe = (c) => (!c ? '' : c.type === 'tache' ? `${c.tache.quoi}:${c.tache.candidatId}:${c.tache.candidatureId ?? c.tache.titre ?? ''}` : `${c.type}:${c.reservation?.id ?? ''}`);
+const phraseTache = (t) => `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}.`;
 
 export async function monter(el, ctx) {
   const titre = h('h2', { class: 'grand' }, 'À traiter');
   const tableau = h('div', { class: 'tableau' });
   const calmeEl = h('div', { class: 'repos', 'aria-hidden': 'true', hidden: true }, h('canvas'));
+  const autres = h('button', { type: 'button', class: 'lien autres', hidden: true, onclick: () => { tout = true; afficher(); } });
   const fiche = h('dialog', { class: 'fiche', 'aria-labelledby': 'fiche-titre' });
-  el.append(h('div', { class: 'gauche' }, titre, tableau, calmeEl), fiche);
+  el.append(h('div', { class: 'gauche' }, titre, tableau, autres, calmeEl), fiche);
 
-  let choses = [], prochainLibre = null, ouverte = '', occupe = false;
+  let tout = false, choses = [], prochainLibre = null, ouverte = '', occupe = false;
   const lignes = [];
   const defileJour = ['LUNDI', 'MARDI', 'JEUDI', 'HIER', 'DEMAIN', 'SAMEDI'];
 
   function ligne() {
     const jour = h('span', { class: 'palette', 'aria-hidden': 'true' }), nom = h('span', { class: 'palette nom', 'aria-hidden': 'true' }), quoi = h('span', { class: 'quoi' });
-    const bouton = h('button', { type: 'button', class: 'rang vide', onclick: () => l.chose && ouvrir(l.chose) }, jour, nom, quoi, h('span', { class: 'fleche', 'aria-hidden': 'true' }));
+    const bouton = h('button', { type: 'button', class: 'rang vide', onclick: () => { if (!l.chose) return; if (l.chose.type === 'tache' && !grand.matches) { vibrer(8); location.hash = adresse(l.chose.tache.candidatId, l.chose.tache); } else ouvrir(l.chose); } }, jour, nom, quoi, h('span', { class: 'fleche', 'aria-hidden': 'true' }));
     const l = { bouton, quoi, jour: new Palette(jour, defileJour, 6), nom: new Palette(nom, ['BONJOUR', 'AGENDA', 'ÉCHANGE', 'DEMAIN'], 9), chose: null };
     tableau.append(bouton);
     lignes.push(l);
@@ -35,10 +39,12 @@ export async function monter(el, ctx) {
   function afficher() {
     titre.textContent = titreTableau(choses.length);
     ctx.compter(choses.length, choses.some((c) => c.urgent));
-    while (lignes.length < Math.max(LIGNES_MIN, choses.length)) ligne();
-    while (lignes.length > Math.max(LIGNES_MIN, choses.length)) lignes.pop().bouton.remove();
+    const n = Math.max(LIGNES_MIN, tout ? choses.length : Math.min(choses.length, LIGNES_MAX)), reste = choses.length - n;
+    autres.hidden = reste <= 0; autres.textContent = reste === 1 ? 'Voir la dernière' : `Voir les ${reste} autres`;
+    while (lignes.length < n) ligne();
+    while (lignes.length > n) lignes.pop().bouton.remove();
     lignes.forEach((l, i) => {
-      const c = choses[i] ?? null, texte = c ? phrase(c, prochainLibre) : '', nom = c ? (c.reservation?.prenom ?? 'Agenda') : '';
+      const c = choses[i] ?? null, t = c?.tache, texte = t ? phraseTache(t) : c ? phrase(c, prochainLibre) : '', nom = t ? t.prenom : c ? (c.reservation?.prenom ?? 'Agenda') : '';
       const change = cleDe(l.chose) !== cleDe(c);
       l.chose = c;
       l.bouton.className = `rang${c ? '' : ' vide'}${c?.urgent ? ' urgent' : ''}${c && cleDe(c) === ouverte ? ' ici' : ''}`;
@@ -47,7 +53,7 @@ export async function monter(el, ctx) {
       l.bouton.setAttribute('aria-label', c ? `${nom}. ${c.reservation ? `${libelleJour(c.reservation.debut)}. ` : ''}${texte}` : 'Ligne vide');
       const coupe = nom.length > 15 ? `${nom.slice(0, 14)}…` : nom;
       setTimeout(() => {
-        l.jour.vers(c ? (c.reservation ? motJour(c.reservation.debut) : '7 JOURS') : ' ', change ? 5 : 1);
+        l.jour.vers(c ? (t ? motJour(t.depuis) : c.reservation ? motJour(c.reservation.debut) : '7 JOURS') : ' ', change ? 5 : 1);
         l.nom.vers(c ? coupe.toLocaleUpperCase('fr') : ' ', change ? 6 : 1);
       }, calme() ? 0 : i * 110);
     });
@@ -162,6 +168,8 @@ export async function monter(el, ctx) {
     };
     const modele = {
       acces,
+      tache: () => { const t = c.tache; return { haut: t.prenom, titre: t.titre ? `${t.titre}. ${quoiFaire(t)}.` : `${quoiFaire(t)}.`, corps: [faits(t.poste && ['Poste', t.poste], [t.quoi === 'entretien' ? 'Le' : 'Depuis', depuis(t)])],
+        pied: [h('a', { class: 'principal', href: adresse(t.candidatId, t) }, geste(t)), t.candidatureId ? second('Plus tard, dans deux heures', (e) => regler(c, e.currentTarget, null, 'À tout à l’heure', { envoi: () => ctx.api.put(`/v1/admin/candidats/${t.candidatId}/m/candidatures/plus-tard`, { id: t.candidatureId }) })) : null] }; },
       nouvelle: () => ({ haut: 'Nouvelle réservation', titre: `${r.prenom}, ${libelleJour(r.debut)} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [principal('C’est vu', (e) => regler(c, e.currentTarget, { vue: true }, 'Vu')), annuler(r)] }),
       echange: () => ({ haut: quand, titre: Date.parse(r.debut) <= Date.now() ? `${r.prenom} est avec vous.` : `${r.prenom}, ${motJour(r.debut) === 'AUJ.' ? 'aujourd’hui' : 'demain'} à ${heureTexte(r.debut)}.`, corps: personne(),
@@ -178,7 +186,7 @@ export async function monter(el, ctx) {
     }[c.type]();
     fiche.replaceChildren(
       h('div', { class: 'haut' }, h('span', {}, modele.haut), h('button', { type: 'button', class: 'lien', onclick: fermer }, 'Fermer')),
-      h('div', { class: 'corps' }, h('h3', { id: 'fiche-titre', tabindex: '-1', autofocus: true }, modele.titre), modele.corps, h('div', { class: 'pied' }, modele.pied)));
+      h('div', { class: 'corps' }, h('h3', { id: 'fiche-titre', tabindex: '-1', autofocus: true }, modele.titre), modele.corps, h('div', { class: 'pied' }, modele.pied.filter(Boolean))));
   }
 
   // ------------------------------------------------------------------------------------------ vie de l'écran

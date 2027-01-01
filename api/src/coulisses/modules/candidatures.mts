@@ -1,9 +1,10 @@
 // Les candidatures, et le dossier de chacune. Le candidat les ajoute, les fait avancer et envoie toujours lui-même.
 // L'équipe écrit les documents : le patch, le CV envoyé, la lettre, le message au recruteur, l'offre gardée.
 import { nouvelIdentifiant } from '../../../../shared/src/index.mts';
-import type { ContexteModule, ModuleServeur } from '../noyau.mts';
-import type { Cv } from './cv.mts';
-import { compte, introuvable, lienSur, ligne, objet, refuser, texteLong, version } from './outils.mts';
+import { trierTaches, type ContexteModule, type ModuleServeur, type Tache } from '../noyau.mts';
+import type { Aide, Cv } from './cv.mts';
+import type { Entretien } from './entretiens.mts';
+import { introuvable, lienSur, ligne, objet, refuser, texteLong, version } from './outils.mts';
 
 /** `a_relire` : l'équipe regarde avant l'envoi. `prete` : elle a donné son feu vert. Ces deux-là ne se choisissent pas à la main. */
 export const ETAPES = ['a_relire', 'prete', 'envoyee', 'relancee', 'entretien', 'proposition', 'signee', 'refusee'] as const;
@@ -48,12 +49,28 @@ async function lireImpression({ rayon, corps }: ContexteModule) {
   return { ...f.valeur, pdf: m.map((x) => x!.valeur).join(''), suite: de + m.length < f.valeur.morceaux ? de + m.length : null };
 }
 
+const PLUS_TARD_MS = 2 * 3_600_000, ENTRETIEN_PROCHE_MS = 3 * 86_400_000;
+/** « Plus tard » ne vaut que pour la chose remise : si le candidat se retrouve bloqué entre-temps, l'offre revient aussitôt. */
+type Remise = { quoi: string; jusqua: string };
+/** Une chose au plus par offre : la plus pressée. Réglée, la suivante prend sa place. */
+async function taches(c: ContexteModule): Promise<(Tache & { jusqua: string | null })[]> {
+  const [{ candidatures: l }, cvs, aides, rdv, remises] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-'), c.autre('cv').lister<Aide>('a-'), c.autre('entretiens').lister<Entretien>('e-'), c.rayon.lister<Remise>('s-')]);
+  const t = c.maintenant.getTime(), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur])), aide = new Map(aides.map((f) => [f.valeur.id, f.valeur])), remise = new Map(remises.map((f) => [f.cle.slice(2), f.valeur]));
+  return l.flatMap((x) => {
+    if (['refusee', 'signee'].includes(x.etape)) return [];
+    const v = cv.get(x.id), bloque = aide.get(x.id), avantEnvoi = ['a_relire', 'prete'].includes(x.etape);
+    const proche = rdv.map((f) => f.valeur).filter((e) => e.candidatureId === x.id && !e.questions && Date.parse(e.debut) > t && Date.parse(e.debut) - t < ENTRETIEN_PROCHE_MS).sort((a, b) => a.debut.localeCompare(b.debut))[0];
+    const [quoi, depuis] = bloque ? ['bloque', bloque.le] as const : v?.aLire && v.actuelle ? ['relire', v.actuelle.le] as const : x.etape === 'a_relire' && v?.actuelle && !v.proposee ? ['feu_vert', v.actuelle.le] as const
+      : x.lien && !x.impression ? ['offre', x.envoyeeLe] as const : !avantEnvoi && !x.documents.patch ? ['patch', x.bougeLe] as const : proche ? ['entretien', proche.debut] as const : [null, ''] as const;
+    if (!quoi) return [];
+    const r = remise.get(x.id);
+    return [{ quoi, depuis, candidatureId: x.id, titre: x.entreprise, poste: x.poste, jusqua: r?.quoi === quoi && Date.parse(r.jusqua) > t ? r.jusqua : null }];
+  });
+}
+
 export const candidatures: ModuleServeur = {
-  id: 'candidatures', etat: 'ouvert', lit: ['cv'],
-  aFaire: async (c) => {
-    const [{ candidatures: l }, cv] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-')]), lus = new Set(cv.filter((f) => f.valeur.actuelle && !f.valeur.aLire).map((f) => f.valeur.candidatureId));
-    return [...compte(l.filter((x) => x.lien && !x.impression && !['refusee', 'signee'].includes(x.etape)).length, 'Une offre à imprimer', 'offres à imprimer'), ...compte(l.filter((x) => x.etape === 'a_relire' && lus.has(x.id)).length, 'Un feu vert à donner', 'feux verts à donner'), ...compte(l.filter((x) => !['a_relire', 'prete', 'refusee', 'signee'].includes(x.etape) && !x.documents.patch).length, 'Un patch à écrire', 'patchs à écrire')];
-  },
+  id: 'candidatures', etat: 'ouvert', lit: ['cv', 'entretiens'],
+  aFaire: async (c) => (await taches(c)).filter((t) => !t.jusqua).map(({ jusqua: _j, ...t }) => t),
   routes: {
     'GET ': tout,
     'POST ': ajouter,
@@ -66,7 +83,14 @@ export const candidatures: ModuleServeur = {
     'POST /impression': lireImpression,
   },
   equipe: {
-    'GET ': tout,
+    'GET ': async (c) => { const [t, l] = await Promise.all([tout(c), taches(c)]); return { ...t, taches: trierTaches(l) }; },
+    'PUT /plus-tard': async (c) => {
+      const o = objet(c.corps()), x = (await taches(c)).find((y) => y.candidatureId === o.id);
+      if (!x) return introuvable('Cette chose est déjà réglée.');
+      const jusqua = new Date(c.maintenant.getTime() + PLUS_TARD_MS), k = `s-${x.candidatureId}`, f = await c.rayon.lire(k);
+      await c.rayon.ecrire<Remise>(k, { quoi: x.quoi, jusqua: jusqua.toISOString() }, f?.version ?? 0, Math.ceil(jusqua.getTime() / 1000));
+      return { jusqua: jusqua.toISOString() };
+    },
     'POST ': ajouter,
     'POST /impression': lireImpression,
     /** Un morceau du PDF. Il s'efface seul si le dépôt n'est jamais terminé. */

@@ -1,7 +1,7 @@
 // Les messages avec l'accompagnant. Un message part une fois, même si le téléphone le renvoie.
 import { ErreurVersion } from '../magasin.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
-import { compte, objet, refuser, texteLong } from './outils.mts';
+import { objet, refuser, texteLong } from './outils.mts';
 
 export type Message = { id: string; de: 'candidat' | 'equipe'; texte: string; le: string };
 type Lu = { candidat?: string; equipe?: string };
@@ -27,4 +27,4 @@ const sien = (qui: 'candidat' | 'equipe') => ({
     return {};
   },
 });
-export const messages: ModuleServeur = { id: 'messages', etat: 'ouvert', aFaire: async (c) => compte((await sien('equipe')['GET '](c)).nouveaux, 'Un message', 'messages'), routes: sien('candidat'), equipe: sien('equipe') };
+export const messages: ModuleServeur = { id: 'messages', etat: 'ouvert', aFaire: async (c) => { const { nouveaux, messages: l } = await sien('equipe')['GET '](c), premier = l.filter((m) => m.de === 'candidat').at(-nouveaux); return nouveaux && premier ? [{ quoi: 'message' as const, depuis: premier.le, candidatureId: null, titre: null, nombre: nouveaux }] : []; }, routes: sien('candidat'), equipe: sien('equipe') };

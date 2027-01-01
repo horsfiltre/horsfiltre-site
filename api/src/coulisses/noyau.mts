@@ -32,9 +32,15 @@ export type ModuleServeur = {
   routes: RoutesModule;
   /** Les gestes de l'équipe sur le dossier de ce candidat, servis par l'administration seulement. */
   equipe?: RoutesModule;
-  /** Ce qui attend l'équipe dans ce dossier, en quelques mots. L'administration rassemble, chaque module répond pour lui. */
-  aFaire?: (c: ContexteModule) => Promise<string[]>;
+  /** Ce qui attend l'équipe dans ce dossier. L'administration rassemble et trie, chaque module répond pour lui. */
+  aFaire?: (c: ContexteModule) => Promise<Tache[]>;
 };
+/** L'ordre voulu par l'équipe (1er janvier 2027) : débloquer quelqu'un d'abord, puis son CV, puis ce qui suit un envoi, l'entretien ensuite. */
+export const PRIORITES = ['bloque', 'relire', 'feu_vert', 'message', 'offre', 'patch', 'entretien'] as const;
+/** `depuis` : quand c'est arrivé (pour un entretien, quand il a lieu). `candidatureId` : la page à ouvrir, s'il y en a une. */
+export type Tache = { quoi: (typeof PRIORITES)[number]; depuis: string; candidatureId: string | null; titre: string | null; poste?: string; nombre?: number };
+/** La plus pressée d'abord ; à égalité, celle qui attend depuis le plus longtemps. */
+export const trierTaches = <T extends Tache>(l: T[]): T[] => l.sort((a, b) => PRIORITES.indexOf(a.quoi) - PRIORITES.indexOf(b.quoi) || a.depuis.localeCompare(b.depuis));
 export class RefusModule extends Error { readonly statut: number; readonly code: string; constructor(statut: number, code: string, message: string) { super(message); this.statut = statut; this.code = code; } }
 
 export type DependancesCoulisses = {
@@ -91,10 +97,10 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
 const lectureSeule = (r: Rayon, module: string): Rayon => { const non = () => { throw new Error(`ecriture_interdite:${module}`); }; return { ...r, ecrire: non, supprimer: non }; };
 
 /** Ce qui attend l'équipe chez un candidat. Un module qui tombe se tait ; les autres répondent. */
-export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<string[]> =>
-  (await Promise.all((d.modules ?? MODULES).filter((m) => m.etat !== 'ferme' && m.aFaire).map(async (m) => {
+export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Tache[]> =>
+  trierTaches((await Promise.all((d.modules ?? MODULES).filter((m) => m.etat !== 'ferme' && m.aFaire).map(async (m) => {
     try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {}, true)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
-  }))).flat();
+  }))).flat());
 
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {

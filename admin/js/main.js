@@ -91,7 +91,7 @@ async function demarrer() {
   let sectionCourante, quitter;
   function placer() { const visibles = [...$('nav').querySelectorAll('a:not([hidden])')]; $('nav').style.setProperty('--i', Math.max(0, visibles.findIndex((a) => a.hasAttribute('aria-current')))); }
   async function afficher() {
-    const [demande, detail = ''] = location.hash.slice(1).split('/'), nom = Object.hasOwn(SECTIONS, demande) ? demande : 'a-traiter', adresse = location.hash;
+    const [demande, ...suite] = location.hash.slice(1).split('/'), detail = suite.join('/'), nom = Object.hasOwn(SECTIONS, demande) ? demande : 'a-traiter', adresse = location.hash;
     const onglet = Object.keys(ONGLETS).findIndex((o) => ONGLETS[o].includes(nom));
     $('sous-nav').hidden = Object.values(ONGLETS)[onglet].length < 2;
     for (const [i, lien] of [...$('nav').querySelectorAll('a')].entries()) { if (i === onglet) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }

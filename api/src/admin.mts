@@ -19,6 +19,7 @@ import {
   type Reservation,
 } from '../../shared/src/index.mts';
 import { listerATraiter } from './a-traiter.mts';
+import { tachesDeTous } from './coulisses/administration.mts';
 import { lirePilotage } from './pilotage.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
 import { ENTETES_COMMUNS, FORMAT_DATE, ID, depuisErreurMetier, json, lireJson, prevenir, probleme, type Contexte, type Reponse, type Requete, type Route } from './commun.mts';
@@ -361,9 +362,11 @@ export const ROUTES_ADMIN: Route[] = [
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {
     const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
     auditer(c, 'a_traiter_consulte');
+    // Les candidats de tout le monde, mélangés : la fiche de chacun, elle, ne montre que lui.
+    const taches = c.deps.coulisses ? await tachesDeTous(c, c.deps.coulisses) : [], reservations = choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null }));
     return json(200, {
       genereLe: c.maintenant.toISOString(), prochainLibre, coulisses: Boolean(c.deps.coulisses),
-      choses: choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null })),
+      choses: [...reservations.filter((x) => x.urgent), ...taches.map((tache) => ({ type: 'tache', urgent: tache.quoi === 'bloque', reservation: null, accompagnant: null, tache })), ...reservations.filter((x) => !x.urgent)],
     });
   }),
 

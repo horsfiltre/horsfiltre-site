@@ -4,9 +4,9 @@
 //   - L'équipe propose, le candidat confirme. Tant qu'il n'a pas confirmé, sa version à lui reste la bonne.
 import { createHash } from 'node:crypto';
 import { nouvelIdentifiant } from '../../../../shared/src/index.mts';
-import type { ContexteModule, ModuleServeur } from '../noyau.mts';
+import type { ContexteModule, ModuleServeur, Tache } from '../noyau.mts';
 import type { Candidature } from './candidatures.mts';
-import { compte, introuvable, ligne, objet, refuser, texteLong, version } from './outils.mts';
+import { introuvable, ligne, objet, refuser, texteLong, version } from './outils.mts';
 
 export type Version = { empreinte: string; pages: number; le: string; par: 'equipe' | 'candidat' };
 export type Cv = {
@@ -103,9 +103,10 @@ const consignes = async ({ commun }: ContexteModule) => { const f = await commun
 
 export const cv: ModuleServeur = {
   id: 'cv', etat: 'ouvert', lit: ['candidatures'],
+  // Les CV d'une candidature sont annoncés avec elle ; ici, seulement les CV de base.
   aFaire: async (c) => {
-    const [tous, aides] = await Promise.all([c.rayon.lister<Cv>('l-'), c.rayon.lister<Aide>('a-')]);
-    return [...compte(aides.length, 'Un CV bloqué', 'CV bloqués'), ...compte(tous.filter((f) => f.valeur.aLire).length, 'Un CV à relire', 'CV à relire')];
+    const [tous, aides] = await Promise.all([c.rayon.lister<Cv>('l-'), c.rayon.lister<Aide>('a-')]), par = new Map(aides.map((f) => [f.valeur.id, f.valeur]));
+    return tous.flatMap(({ valeur: v }): Tache[] => { const x = { candidatureId: null, titre: v.domaine }, aide = par.get(v.id); return !v.domaine ? [] : aide ? [{ ...x, quoi: 'bloque', depuis: aide.le }] : v.aLire && v.actuelle ? [{ ...x, quoi: 'relire', depuis: v.actuelle.le }] : []; });
   },
   routes: {
     'GET ': liste,

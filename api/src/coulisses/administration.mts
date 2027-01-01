@@ -2,7 +2,7 @@
 import { FORMAT_EMAIL_SIMPLE, nettoyerEmail, nettoyerPrenom } from './saisie.mts';
 import { Candidats, Sessions, type Candidat } from './candidats.mts';
 import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
-import { aFaire, executer, type DependancesCoulisses } from './noyau.mts';
+import { aFaire, executer, trierTaches, PRIORITES, type DependancesCoulisses, type Tache } from './noyau.mts';
 import { MODULES } from './modules/index.mts';
 
 const vue = (c: Candidat) => c;
@@ -22,10 +22,17 @@ async function inviter(c: Contexte, d: DependancesCoulisses, candidat: Candidat)
   return json(200, vue(apres!));
 }
 
+/** Tout ce qui attend l'équipe, chez tous les candidats, dans l'ordre de priorité. */
+export async function tachesDeTous(c: Contexte, d: DependancesCoulisses) {
+  const actifs = (await new Candidats(d.magasin).lister()).filter((x) => x.etat !== 'suspendu');
+  return trierTaches((await Promise.all(actifs.map(async (x) => (await aFaire(c, d, x)).map((t) => ({ ...t, candidatId: x.id, prenom: x.prenom }))))).flat());
+}
+
 export const ROUTES_ADMIN_COULISSES: Route[] = [
   route('GET', 'candidats', 'admin_candidats', async (c, d) => {
+    const rang = (x: { aFaire: Tache[] }) => (x.aFaire[0] ? PRIORITES.indexOf(x.aFaire[0].quoi) : PRIORITES.length);
     const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
-    return json(200, tous.sort((a, b) => Number(!a.aFaire.length) - Number(!b.aFaire.length) || b.creeLe.localeCompare(a.creeLe)));
+    return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
   }),
   route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
     const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
