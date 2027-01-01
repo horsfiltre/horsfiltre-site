@@ -97,6 +97,11 @@ export interface Stockage {
   /** Une adresse dont un message a rebondi définitivement ou fait l'objet d'une plainte : on n'y écrit plus. Seule l'empreinte est gardée. */
   marquerAdresseInjoignable(empreinteEmail: string, motif: 'rebond' | 'plainte', quand: string): Promise<void>;
   adresseInjoignable(empreinteEmail: string): Promise<boolean>;
+
+  /** Prend une place dans le quota du jour. Atomique : faux si `maximum` est atteint, même quand les demandes arrivent ensemble. */
+  prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean>;
+  /** Rend la place : la réservation n'a finalement pas eu lieu. */
+  rendreQuota(cle: string, jour: string): Promise<void>;
 }
 
 export class StockageMemoire implements Stockage {
@@ -106,6 +111,7 @@ export class StockageMemoire implements Stockage {
   readonly regles = new Map<string, Regle>();
   readonly absences = new Map<string, Absence>();
   readonly rappels = new Set<string>();
+  readonly quotas = new Map<string, number>();
   readonly injoignables = new Map<string, { motif: 'rebond' | 'plainte'; quand: string }>();
 
   async ecrireCreneaux(creneaux: readonly Creneau[]): Promise<void> {
@@ -235,6 +241,17 @@ export class StockageMemoire implements Stockage {
   }
   async adresseInjoignable(empreinteEmail: string): Promise<boolean> {
     return this.injoignables.has(empreinteEmail);
+  }
+
+  async prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean> {
+    const n = this.quotas.get(`${jour}#${cle}`) ?? 0;
+    if (n >= maximum) return false;
+    this.quotas.set(`${jour}#${cle}`, n + 1);
+    return true;
+  }
+  async rendreQuota(cle: string, jour: string): Promise<void> {
+    const n = this.quotas.get(`${jour}#${cle}`) ?? 0;
+    if (n > 0) this.quotas.set(`${jour}#${cle}`, n - 1);
   }
 }
 

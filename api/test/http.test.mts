@@ -335,3 +335,46 @@ test('CORS : la page peut lire Retry-After et Idempotent-Replayed, sans quoi ell
   const autre = await m.post('/v1/reservations', m.demande(m.cible), { entetes: { origin: 'https://evil.example' } });
   assert.equal(autre.entetes['access-control-expose-headers'], undefined);
 });
+
+// ---------------------------------------------------------------------------------------------- abus : une personne, dix adresses
+
+test('abus : le même appareil, avec des adresses e-mail sans rapport, ne réserve qu’une fois par semaine', async () => {
+  const m = await monde(), telephone = { ip: '203.0.113.7', entetes: { 'user-agent': 'Telephone A' } };
+  const libres = m.creneaux.filter((c) => c.debut > '2026-11-18T12');
+  assert.equal((await m.post('/v1/reservations', m.demande(libres[0]!, { email: 'paul@exemple.fr' }), telephone)).statut, 201);
+  const refus = await m.post('/v1/reservations', m.demande(libres[1]!, { email: 'karim@autre.fr' }), telephone);
+  assert.equal(refus.statut, 429); assert.equal(m.lire(refus).code, 'limite_connexion'); assert.match(m.lire(refus).title, /contact@horsfiltre\.fr/);
+  m.etat.maintenant = new Date('2026-11-18T09:00:00Z');
+  assert.equal((await m.post('/v1/reservations', m.demande(libres[1]!, { email: 'lea@autre.fr' }), telephone)).statut, 429, 'deux jours plus tard, toujours pas');
+  assert.doesNotMatch(JSON.stringify([[...m.stockage.quotas], m.etat.evenements]), /203\.0\.113|Telephone A/, 'ni l’adresse ni l’appareil ne sont gardés');
+});
+
+test('abus : une même connexion, en changeant d’appareil, s’arrête à trois par jour ; une famille passe', async () => {
+  const m = await monde(), libres = m.creneaux.filter((c) => c.debut > '2026-11-18T12');
+  const essayer = (i: number, ip = '203.0.113.7') => m.post('/v1/reservations', m.demande(libres[i]!, { email: `p${i}@exemple.fr` }), { ip, entetes: { 'user-agent': `Appareil ${i}` } });
+  const statuts = []; for (let i = 0; i < 6; i++) statuts.push((await essayer(i)).statut);
+  assert.deepEqual(statuts, [201, 201, 201, 429, 429, 429]);
+  assert.equal((await essayer(5, '198.51.100.4')).statut, 201, 'une autre connexion n’est pas gênée');
+});
+
+test('abus : annuler depuis le même appareil rend la place', async () => {
+  const m = await monde(), appareil = { ip: '203.0.113.7', entetes: { 'user-agent': 'Telephone A' } };
+  const r = await m.post('/v1/reservations', m.demande(m.cible), appareil);
+  const jeton = m.etat.apres[0]!.slice('reservation:'.length);
+  assert.equal((await m.appeler({ methode: 'POST', chemin: `/v1/reservations/${m.lire(r).id}/annulation`, requete: { jeton }, ...appareil })).statut, 200);
+  assert.equal((await m.post('/v1/reservations', m.demande(m.autre), appareil)).statut, 201);
+});
+
+test('abus : un échec (créneau déjà pris) ne consomme pas le quota', async () => {
+  const m = await monde();
+  await m.reserver(m.cible);
+  for (let i = 0; i < 5; i++) assert.equal((await m.post('/v1/reservations', m.demande(m.cible, { email: `x${i}@exemple.fr` }), { ip: '203.0.113.9' })).statut, 409);
+  assert.equal((await m.post('/v1/reservations', m.demande(m.autre, { email: 'y@exemple.fr' }), { ip: '203.0.113.9' })).statut, 201);
+});
+
+test('abus : « jean+2@ » et « j.e.a.n@gmail.com » sont la même boîte', async () => {
+  const m = await monde();
+  await m.reserver(m.cible, { email: 'jean@gmail.com' });
+  for (const email of ['jean+2@gmail.com', 'J.Ean@gmail.com', 'jean@googlemail.com']) assert.equal(m.lire(await m.post('/v1/reservations', m.demande(m.autre, { email }))).code, 'trop_de_reservations', email);
+  assert.equal((await m.post('/v1/reservations', m.demande(m.autre, { email: 'jeanne@gmail.com' }))).statut, 201);
+});

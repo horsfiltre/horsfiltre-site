@@ -177,6 +177,8 @@ async function envoyer(tentative = 0) {
       else if (refus.type === 'adresse_injoignable') montrerErreurs([['email', 'Nous n’arrivons pas à joindre cette adresse e-mail. Essayez-en une autre, ou écrivez-nous à contact@horsfiltre.fr.']], TITRE_ADRESSE);
       else if (refus.type === 'robot') dire('La vérification anti-robot a échoué. Réessayez : elle se relance toute seule.', 'wip');
       else dire('', 'ko', avecContact('Rien n’a été réservé. Réessayez, ou écrivez-nous : '));
+    } else if (e.code === 'limite_connexion') {
+      dire('', 'wip', avecContact('Un échange a déjà été réservé depuis cet appareil ou cette connexion. Pour le changer, utilisez le lien de votre e-mail de confirmation. Vous réservez pour quelqu’un d’autre ? Écrivez-nous : '));
     } else if (e.status === 429) {
       dire('Trop de tentatives d’affilée. Réessayez dans une minute.', 'wip');
     } else if (e.status === 503 && tentative === 0) {

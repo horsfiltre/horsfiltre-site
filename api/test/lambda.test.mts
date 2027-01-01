@@ -21,7 +21,7 @@ const CONFIG: Configuration = {
 function evt(methode: string, chemin: string, options: { query?: Record<string, string>; headers?: Record<string, string>; body?: string | null; base64?: boolean; claims?: Record<string, unknown>; ip?: string } = {}): EvenementApi {
   return {
     rawPath: chemin, queryStringParameters: options.query, headers: options.headers, body: options.body ?? null, isBase64Encoded: options.base64 ?? false,
-    requestContext: { requestId: 'req-42', http: { method: methode, sourceIp: options.ip ?? '203.0.113.9' }, ...(options.claims ? { authorizer: { jwt: { claims: options.claims } } } : {}) },
+    requestContext: { requestId: 'req-42', http: { method: methode, sourceIp: options.ip ?? '172.68.1.2' }, ...(options.claims ? { authorizer: { jwt: { claims: options.claims } } } : {}) },
   };
 }
 const ssmOk = (): ClientParametres & { appels: number } => {
@@ -44,7 +44,7 @@ test('lambda : l’événement devient une requête (méthode, chemin, paramètr
   assert.equal(r.entetes['idempotency-key'], 'k');
   assert.equal(r.corps, '{"x":1}');
   assert.equal(r.idRequete, 'req-42');
-  assert.equal(r.ip, '203.0.113.9');
+  assert.equal(r.ip, '172.68.1.2');
 });
 
 test('lambda : un corps encodé en base64 est décodé, un corps absent reste nul, l’adresse de Cloudflare passe avant celle de la connexion', () => {
@@ -186,7 +186,7 @@ test('application : le journal ne contient ni secret, ni adresse, ni prénom de 
     body: JSON.stringify({ creneauId: cible.id, prenom: 'Camille', email: 'camille@exemple.fr', recherche: 'cdi', canal: 'visio', turnstile: 'jeton-secret-du-visiteur' }),
   }));
   const journal = JSON.stringify(a.evenements);
-  for (const interdit of [SECRET_JETON, SECRET_TURNSTILE, 'camille@exemple.fr', 'Camille', 'jeton-secret-du-visiteur', '203.0.113.9']) assert.ok(!journal.includes(interdit), interdit);
+  for (const interdit of [SECRET_JETON, SECRET_TURNSTILE, 'camille@exemple.fr', 'Camille', 'jeton-secret-du-visiteur', '172.68.1.2']) assert.ok(!journal.includes(interdit), interdit);
 });
 
 // ---------------------------------------------------------------------------------------------- initialisation

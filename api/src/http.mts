@@ -38,6 +38,8 @@ import {
   type Route,
 } from './commun.mts';
 
+import { quotasDe, type Quota } from './reseau.mts';
+
 export type { DependancesHttp, Reponse, Requete } from './commun.mts';
 
 function cleIdempotence(req: Requete): { ok: true; cle: string } | { ok: false; reponse: Reponse } {
@@ -50,6 +52,20 @@ function cleIdempotence(req: Requete): { ok: true; cle: string } | { ok: false; 
 
 async function vue(deps: DependancesHttp, r: Reservation) {
   return { id: r.id, debut: r.debut, fin: r.fin, canal: r.canal, statut: r.statut, accompagnant: { prenom: await deps.prenomDe(r.accompagnantId) } };
+}
+
+/** Tous, ou aucun : si le second est plein, le premier est rendu. */
+async function prendreQuotas(deps: DependancesHttp, quotas: Quota[]): Promise<Quota[] | undefined> {
+  const pris: Quota[] = [];
+  for (const q of quotas) {
+    if (await deps.stockage.prendreQuota(q.cle, q.jour, q.maximum)) { pris.push(q); continue; }
+    await rendreQuotas(deps, pris);
+    return undefined;
+  }
+  return pris;
+}
+async function rendreQuotas(deps: DependancesHttp, quotas: Quota[]): Promise<void> {
+  for (const q of quotas) await prevenir(deps, () => deps.stockage.rendreQuota(q.cle, q.jour), 'quota');
 }
 
 const jetonDeLaRequete = (req: Requete): string | undefined => {
@@ -102,12 +118,21 @@ const ROUTES: Route[] = [
         return probleme(422, 'turnstile_invalide', 'La vérification anti-robot a échoué.', { erreurs: { turnstile: 'La vérification anti-robot a échoué : rechargez la page.' } });
       }
 
+      // En plus de la limite par adresse e-mail : plusieurs adresses depuis le même appareil ou la même connexion.
+      // Seules les réservations abouties comptent.
+      const pris = await prendreQuotas(deps, quotasDe(deps.secretJeton, req.ip, req.entetes['user-agent'], dateParis(maintenant)));
+      if (!pris) {
+        deps.journal?.({ niveau: 'alerte', evenement: 'quota_atteint', idRequete: req.idRequete });
+        return probleme(429, 'limite_connexion', "Un échange a déjà été réservé depuis cet appareil ou cette connexion. Écrivez-nous à contact@horsfiltre.fr : on vous trouve un créneau.");
+      }
+
       try {
         const { reservation, jeton } = await reserverCreneau({ stockage: deps.stockage, maintenant: () => maintenant, secretJeton: deps.secretJeton }, demande, { id: idReservation });
         const origine = origineAutorisee(req.entetes.origin, deps.originesAutorisees);
         await prevenir(deps, deps.apresReservation && (() => deps.apresReservation!({ reservation, jeton, ...(origine ? { origine } : {}) })), 'reservation');
         return json(201, await vue(deps, reservation));
       } catch (e) {
+        if (e instanceof ErreurMetier) await rendreQuotas(deps, pris);
         if (e instanceof ErreurMetier) return depuisErreurMetier(e);
         throw e;
       }
@@ -138,6 +163,8 @@ const ROUTES: Route[] = [
         const r = await consulterReservation(service, jeton);
         if (r.id !== parametres[0]) return depuisErreurMetier(new ErreurMetier('jeton_invalide'));
         const annulee = await annulerReservation(service, jeton);
+        // Annuler depuis le même appareil rend la place : on peut tout de suite réserver un autre créneau.
+        await rendreQuotas(deps, quotasDe(deps.secretJeton, req.ip, req.entetes['user-agent'], dateParis(maintenant)));
         const origine = origineAutorisee(req.entetes.origin, deps.originesAutorisees);
         await prevenir(deps, deps.apresAnnulation && (() => deps.apresAnnulation!({ reservation: annulee, parAdministrateur: false, ...(origine ? { origine } : {}) })), 'annulation');
         return json(200, await vue(deps, annulee));

@@ -77,9 +77,23 @@ export function validerDemande(entree: unknown): ResultatValidation {
   return { ok: true, valeur: { creneauId, prenom, email, recherche, canal, whatsapp, motivation, fuseau, turnstile } };
 }
 
+/**
+ * La boîte réelle derrière une adresse : « jean+2@exemple.fr » arrive chez « jean@exemple.fr », et Gmail ignore les points.
+ * Ne sert qu'à compter : les messages partent toujours à l'adresse telle qu'elle a été écrite.
+ */
+export function boiteReelle(email: string): string {
+  const adresse = email.trim().toLowerCase(), i = adresse.lastIndexOf('@');
+  if (i < 1) return adresse;
+  let nom = adresse.slice(0, i), domaine = adresse.slice(i + 1);
+  nom = nom.replace(/(?<=.)\+.*$/, '');
+  if (domaine === 'googlemail.com') domaine = 'gmail.com';
+  if (domaine === 'gmail.com') nom = nom.replaceAll('.', '') || nom;
+  return `${nom}@${domaine}`;
+}
+
 /** Empreinte d'une adresse e-mail, pour retrouver ses réservations sans l'utiliser comme clé en clair. */
 export function empreinteEmail(email: string): string {
-  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+  return createHash('sha256').update(boiteReelle(email)).digest('hex');
 }
 
 const base64url = (b: Buffer): string => b.toString('base64url');

@@ -13,6 +13,7 @@ import { creerEnvoyeurSes, type Envoyeur } from './courriel.mts';
 import { motifErreur } from './motif-erreur.mts';
 import { creerNotifications } from './notifications.mts';
 import { executerRappels } from './rappels.mts';
+import { adresseVisiteur } from './reseau.mts';
 import { traiterRetour } from './retours.mts';
 import { creerClientDocument, StockageDynamoDB } from './stockage-dynamodb.mts';
 import { creerVerificateurTurnstile } from './turnstile.mts';
@@ -54,8 +55,7 @@ export function versRequete(evt: EvenementApi): Requete {
     requete: { ...(evt.queryStringParameters ?? {}) },
     entetes,
     corps,
-    // Derrière Cloudflare, l'adresse du visiteur est dans cf-connecting-ip ; sinon, celle de la connexion.
-    ip: entetes['cf-connecting-ip'] ?? evt.requestContext.http.sourceIp,
+    ip: adresseVisiteur(evt.requestContext.http.sourceIp, entetes['cf-connecting-ip']),
     idRequete: evt.requestContext.requestId,
     ...(identite ? { identite } : {}),
   };

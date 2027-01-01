@@ -339,5 +339,16 @@ export function definirContrat(fabrique: Fabrique): void {
     await stockage.marquerAdresseInjoignable(a, 'plainte', new Date().toISOString()); // rejouer ne casse rien
     assert.equal(await stockage.adresseInjoignable(a), true);
   });
-}
 
+  test(`[${nom}] quota : dix demandes simultanées pour trois places, trois passent ; une place rendue peut être reprise`, async () => {
+    const stockage = await creer();
+    const cle = `essai-${nouvelIdentifiant()}`, jour = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const prises = await Promise.all(Array.from({ length: 10 }, () => stockage.prendreQuota(cle, jour, 3)));
+    assert.equal(prises.filter(Boolean).length, 3);
+    await stockage.rendreQuota(cle, jour);
+    assert.equal(await stockage.prendreQuota(cle, jour, 3), true);
+    assert.equal(await stockage.prendreQuota(cle, jour, 3), false);
+    await stockage.rendreQuota(`inconnue-${cle}`, jour); // rendre ce qu'on n'a pas pris ne crée rien
+    assert.equal(await stockage.prendreQuota(cle, '2000-01-01', 1), true); // un autre jour repart de zéro
+  });
+}

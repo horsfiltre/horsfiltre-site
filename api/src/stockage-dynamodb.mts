@@ -579,5 +579,31 @@ export class StockageDynamoDB implements Stockage {
     const r = await this.#doc.send(new GetCommand({ TableName: this.#table, Key: cleInjoignable(empreinteEmail), ConsistentRead: true }));
     return Boolean(r.Item);
   }
-}
 
+  async prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean> {
+    try {
+      await this.#doc.send(new UpdateCommand({
+        TableName: this.#table, Key: { PK: `QUOTA#${cle}`, SK: jour },
+        UpdateExpression: 'SET entite = :e, expireLe = :x ADD prises :un',
+        // La condition est évaluée par la base au moment de l'écriture : dix demandes simultanées ne passent pas à dix.
+        ConditionExpression: 'attribute_not_exists(prises) OR prises < :max',
+        ExpressionAttributeValues: { ':e': 'quota', ':un': 1, ':max': maximum, ':x': Math.floor(Date.parse(`${jour}T00:00:00Z`) / 1000) + 9 * 86_400 },
+      }));
+      return true;
+    } catch (e) {
+      if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e;
+      return false;
+    }
+  }
+
+  async rendreQuota(cle: string, jour: string): Promise<void> {
+    try {
+      await this.#doc.send(new UpdateCommand({
+        TableName: this.#table, Key: { PK: `QUOTA#${cle}`, SK: jour },
+        UpdateExpression: 'ADD prises :moins', ConditionExpression: 'prises > :zero', ExpressionAttributeValues: { ':moins': -1, ':zero': 0 },
+      }));
+    } catch (e) {
+      if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e;
+    }
+  }
+}
