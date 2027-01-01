@@ -9,7 +9,7 @@ locals {
   parametres = concat([var.param_cle_alarme, var.param_cle_battement], var.cloudflare != null ? [var.cloudflare.param_jeton] : [])
 }
 
-# Une seule ligne : la panne en cours, s'il y en a une. Aucune donnée personnelle.
+# Deux lignes : la panne en cours s'il y en a une, puis le dernier passage et les vingt dernières pannes. Aucune donnée personnelle.
 resource "aws_dynamodb_table" "etat" {
   name         = local.nom
   billing_mode = "PAY_PER_REQUEST"
@@ -47,7 +47,7 @@ resource "aws_iam_role_policy" "surveillance" {
     Version = "2012-10-17"
     Statement = [
       { Sid = "Journaux", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.surveillance.arn}:*" },
-      { Sid = "Etat", Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem"], Resource = aws_dynamodb_table.etat.arn },
+      { Sid = "Etat", Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], Resource = aws_dynamodb_table.etat.arn },
       { Sid = "Secrets", Effect = "Allow", Action = ["ssm:GetParameters"], Resource = [for p in local.parametres : "arn:aws:ssm:${var.region}:${local.compte}:parameter${p}"] },
       {
         Sid    = "Envoyer"

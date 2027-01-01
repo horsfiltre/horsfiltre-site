@@ -369,4 +369,12 @@ export function definirContrat(fabrique: Fabrique): void {
     await stockage.rendrePlace(cle, nouveau.reservationId);
     assert.equal(await stockage.lirePlace(cle), undefined);
   });
+
+  test(`[${nom}] mémoire courte : ce qui est écrit se relit tel quel, et la dernière écriture l'emporte`, async () => {
+    const stockage = await creer(), cle = `essai-${nouvelIdentifiant()}`;
+    assert.equal(await stockage.lireMemo(cle), undefined);
+    await stockage.ecrireMemo(cle, { a: [1, null, 'é'] }, '2027-01-01T08:00:00.000Z');
+    await stockage.ecrireMemo(cle, { a: [2] }, '2027-01-01T08:10:00.000Z');
+    assert.deepEqual(await stockage.lireMemo(cle), { valeur: { a: [2] }, quand: '2027-01-01T08:10:00.000Z' });
+  });
 }

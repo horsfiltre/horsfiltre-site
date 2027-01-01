@@ -1,5 +1,7 @@
 // Socle commun aux routes publiques (http.mts) et d'administration (admin.mts) : types, réponses, erreurs, CORS.
 import { ErreurMetier, type Reservation, type Stockage } from '../../shared/src/index.mts';
+import type { Sante } from './pilotage.mts';
+import type { Mesure } from './posthog.mts';
 import type { VerificationTurnstile } from './turnstile.mts';
 
 export type Identite = { sub: string; groupes: readonly string[] };
@@ -41,6 +43,10 @@ export type DependancesHttp = {
   apresReport?: (evt: { reservation: Reservation; jeton: string; ancienDebut: string; origine?: string }) => Promise<void>;
   /** Prévient l'équipe d'un abus probable, une fois par jour et par motif. Aucune donnée personnelle. */
   alerterAbus?: (motif: MotifAbus) => Promise<void>;
+  /** Lecture de la mesure d'audience. Absente tant que la clé n'est pas rangée. */
+  mesure?: () => Promise<Mesure | undefined>;
+  /** Ce que la surveillance a vu. */
+  sante?: () => Promise<Sante | undefined>;
   /** Journal structuré. Ne reçoit jamais d'adresse e-mail, de prénom ni de numéro de téléphone. */
   journal?: (evenement: Record<string, unknown>) => void;
 };

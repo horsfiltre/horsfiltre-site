@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type Resultat } from '../src/surveillance.mts';
+import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type PanneFinie, type Resultat } from '../src/surveillance.mts';
 import { creerHebergeur, creerIlert, lireConfigurationSurveillance } from '../src/surveillance-lambda.mts';
 
 const MIN = 60_000;
@@ -12,7 +12,7 @@ const SITE: Resultat[] = [{ nom: 'site', ok: false, motif: 'code 500' }, { nom: 
 const API: Resultat[] = [{ nom: 'site', ok: true }, { nom: 'reservation', ok: true }, { nom: 'api', ok: false, motif: 'code 500' }];
 
 function monde(o: { mode?: 'observation' | 'actif'; enLigneDepuis?: number; sansHebergeur?: boolean; casse?: string[] } = {}) {
-  const m = { resultats: BON, minute: 0, etat: { panne: false } as Etat, actions: [] as string[], courriels: [] as { sujet: string; texte: string }[] };
+  const m = { resultats: BON, minute: 0, etat: { panne: false } as Etat, actions: [] as string[], passages: [] as { vuLe: string; panne?: PanneFinie }[], courriels: [] as { sujet: string; texte: string }[] };
   const casse = new Set(o.casse ?? []);
   const agir = (nom: string) => async () => { if (casse.has(nom)) throw new Error(nom); m.actions.push(nom); };
   const versions: Deploiement[] = [
@@ -23,6 +23,7 @@ function monde(o: { mode?: 'observation' | 'actif'; enLigneDepuis?: number; sans
     mode: o.mode ?? 'actif', verifier: async () => m.resultats,
     lireEtat: async () => { if (casse.has('lire')) throw new Error('lire'); return m.etat; },
     ecrireEtat: async (e) => { if (casse.has('ecrire')) throw new Error('ecrire'); m.etat = e; },
+    noterPassage: async (vuLe, panne) => { if (casse.has('passage')) throw new Error('passage'); m.passages.push({ vuLe, ...(panne ? { panne } : {}) }); },
     sonner: agir('sonner'), cesser: agir('cesser'), battre: agir('battre'),
     ...(o.sansHebergeur ? {} : { hebergeur: { actuel: async () => versions[1]!, precedents: async () => versions, revenir: async (id: string) => { if (casse.has('revenir')) throw new Error('revenir'); m.actions.push(`revenir:${id}`); } } }),
     envoyer: async (e) => { if (casse.has('courriel')) throw new Error('courriel'); m.courriels.push(e); },
@@ -139,4 +140,13 @@ test('configuration : un mode inconnu ou un Cloudflare à moitié rempli est ref
   assert.equal(lireConfigurationSurveillance(env).cloudflare, undefined);
   assert.throws(() => lireConfigurationSurveillance({ ...env, MODE: 'oui' }), /MODE/);
   assert.throws(() => lireConfigurationSurveillance({ ...env, CLOUDFLARE_COMPTE: 'z' }), /incomplète/);
+});
+
+test('mémoire des passages : chaque passage est noté, une panne finie une seule fois, et un échec ne fait taire ni l’alarme ni le battement', async () => {
+  const { m, passer } = monde();
+  await passer(0, SITE); await passer(1, BON); await passer(2, BON);
+  assert.equal(m.passages.length, 3); assert.deepEqual(m.passages.map((x) => !!x.panne), [false, true, false]);
+  assert.deepEqual(m.passages[1]!.panne, { depuis: a(0), jusqua: a(1), cibles: ['le site'], retour: true, alarme: false });
+  const casse = monde({ casse: ['passage'] });
+  await casse.passer(0, BON); assert.deepEqual(casse.m.actions, ['battre']);
 });

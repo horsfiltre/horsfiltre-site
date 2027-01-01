@@ -23,6 +23,8 @@ export type Cible = { nom: 'site' | 'reservation' | 'api'; url: string; attendu:
 export type Resultat = { nom: Cible['nom']; ok: boolean; motif?: string };
 export type Etat = { panne: boolean; depuis?: string; cibles?: string[]; retourLe?: string; alarme?: boolean };
 
+export type PanneFinie = { depuis: string; jusqua: string; cibles: string[]; retour: boolean; alarme: boolean };
+
 export type Deploiement = { id: string; creeLe: string; reussi: boolean };
 export type Hebergeur = { actuel: () => Promise<Deploiement>; precedents: () => Promise<Deploiement[]>; revenir: (id: string) => Promise<void> };
 
@@ -32,6 +34,8 @@ export type DependancesSurveillance = {
   verifier: () => Promise<Resultat[]>;
   lireEtat: () => Promise<Etat>;
   ecrireEtat: (etat: Etat) => Promise<void>;
+  /** Le dernier passage et les pannes finies, que l'administration affiche. Un échec ici ne fait jamais taire l'alarme. */
+  noterPassage?: (vuLe: string, panne?: PanneFinie) => Promise<void>;
   sonner: (resume: string, details: string) => Promise<void>;
   cesser: () => Promise<void>;
   battre: () => Promise<void>;
@@ -95,6 +99,7 @@ export async function surveiller(d: DependancesSurveillance): Promise<Bilan> {
   const prefixe = actif ? '' : '[Observation] ';
   let bilan: Bilan = { action: 'rien' };
   let alarmePartie = true;
+  let finie: PanneFinie | undefined;
 
   if (rates.length === 0) {
     if (etat.panne) {
@@ -105,6 +110,7 @@ export async function surveiller(d: DependancesSurveillance): Promise<Bilan> {
         `Touché : ${(etat.cibles ?? []).join(', ') || 'non précisé'}.`,
         ...(etat.retourLe && Date.parse(etat.retourLe) >= Date.parse(etat.depuis ?? '') ? ['Le site est revenu tout seul à la version d’avant. La dernière mise en ligne contient sans doute le défaut : à corriger avant de la remettre.'] : []),
       ]);
+      finie = { depuis: etat.depuis ?? maintenant.toISOString(), jusqua: maintenant.toISOString(), cibles: etat.cibles ?? [], retour: !!etat.retourLe && Date.parse(etat.retourLe) >= Date.parse(etat.depuis ?? ''), alarme: etat.alarme === true };
       // La date du dernier retour reste en mémoire : elle interdit un second retour dans les 24 heures.
       if (alarmePartie) await essayer('ecriture_etat', () => d.ecrireEtat({ panne: false, ...(etat.retourLe ? { retourLe: etat.retourLe } : {}) }));
       bilan = { action: 'reparee' };
@@ -152,5 +158,7 @@ export async function surveiller(d: DependancesSurveillance): Promise<Bilan> {
   }
 
   if (alarmePartie) await essayer('battement', d.battre);
+  // Notée seulement quand l'état « réparé » a pu être écrit : une panne n'est jamais comptée deux fois.
+  if (d.noterPassage) await essayer('passage', () => d.noterPassage!(maintenant.toISOString(), alarmePartie ? finie : undefined));
   return bilan;
 }

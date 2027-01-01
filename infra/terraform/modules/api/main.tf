@@ -24,6 +24,18 @@ locals {
     "arn:aws:ssm:${var.region}:${data.aws_caller_identity.courant.account_id}:parameter${var.param_secret_jeton}",
     "arn:aws:ssm:${var.region}:${data.aws_caller_identity.courant.account_id}:parameter${var.param_secret_turnstile}",
   ]
+
+  # Pilotage (ADR-0015) : lire la mesure d'audience et la mémoire de la surveillance. Rien de plus que lire.
+  droits_observation = var.observation == null ? [] : [
+    { Sid = "CleDeMesure", Effect = "Allow", Action = ["ssm:GetParameter"], Resource = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.courant.account_id}:parameter${var.observation.param_cle_mesure}"] },
+    { Sid = "MemoireDeSurveillance", Effect = "Allow", Action = ["dynamodb:GetItem"], Resource = ["arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.courant.account_id}:table/${var.observation.table_surveillance}"] },
+  ]
+  variables_observation = var.observation == null ? {} : {
+    PARAM_CLE_MESURE   = var.observation.param_cle_mesure
+    PROJET_MESURE      = var.observation.projet_mesure
+    TABLE_SURVEILLANCE = var.observation.table_surveillance
+    URL_ADMINISTRATION = var.observation.url_administration
+  }
 }
 
 # ---------------------------------------------------------------------------------------------- journaux
@@ -61,7 +73,7 @@ resource "aws_iam_role_policy" "fonction" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid      = "Journaux"
         Effect   = "Allow"
@@ -81,7 +93,7 @@ resource "aws_iam_role_policy" "fonction" {
         Action   = ["ssm:GetParameters"]
         Resource = local.arn_parametres
       },
-    ]
+    ], local.droits_observation)
   })
 }
 
@@ -109,7 +121,7 @@ resource "aws_lambda_function" "api" {
       PARAM_SECRET_JETON      = var.param_secret_jeton
       PARAM_SECRET_TURNSTILE  = var.param_secret_turnstile
       TURNSTILE_HOTES         = join(",", var.hotes_turnstile)
-    }, local.variables_courriel)
+    }, local.variables_courriel, local.variables_observation)
   }
 
   logging_config {

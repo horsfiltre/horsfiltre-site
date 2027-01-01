@@ -9,9 +9,10 @@ const SECTIONS = {
   creneaux: () => import('./vues/creneaux.js'),
   disponibilites: () => import('./vues/disponibilites.js'),
   equipe: () => import('./vues/equipe.js'),
+  pilotage: () => import('./vues/pilotage.js'),
 };
 /** Les trois onglets, et les pages que chacun contient. */
-const ONGLETS = { 'a-traiter': ['a-traiter'], reservations: ['reservations'], creneaux: ['creneaux', 'disponibilites', 'equipe'] };
+const ONGLETS = { 'a-traiter': ['a-traiter'], agenda: ['reservations', 'creneaux', 'disponibilites', 'equipe'], pilotage: ['pilotage'] };
 const $ = (id) => document.getElementById(id);
 
 async function demarrer() {

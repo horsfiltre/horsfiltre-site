@@ -616,6 +616,18 @@ export class StockageDynamoDB implements Stockage {
     }
   }
 
+  async lireMemo(cle: string): Promise<{ valeur: unknown; quand: string } | undefined> {
+    const r = await this.#doc.send(new GetCommand({ TableName: this.#table, Key: { PK: `MEMO#${cle}`, SK: 'MEMO' } }));
+    return r.Item ? { valeur: JSON.parse(String(r.Item.valeur)), quand: String(r.Item.quand) } : undefined;
+  }
+
+  async ecrireMemo(cle: string, valeur: unknown, quand: string): Promise<void> {
+    await this.#doc.send(new PutCommand({
+      TableName: this.#table,
+      Item: { PK: `MEMO#${cle}`, SK: 'MEMO', entite: 'memo', valeur: JSON.stringify(valeur), quand, expireLe: Math.floor(Date.parse(quand) / 1000) + 7 * 86_400 },
+    }));
+  }
+
   async lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined> {
     const r = await this.#doc.send(new GetCommand({ TableName: this.#table, Key: { PK: `PLACE#${cle}`, SK: 'PLACE' }, ConsistentRead: true }));
     return r.Item ? { reservationId: String(r.Item.reservationId), priseLe: String(r.Item.priseLe) } : undefined;

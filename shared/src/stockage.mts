@@ -117,6 +117,10 @@ export interface Stockage {
   /** Prend une place dans le quota du jour. Atomique : faux si `maximum` est atteint, même quand les demandes arrivent ensemble. */
   prendreQuota(cle: string, jour: string, maximum: number): Promise<boolean>;
 
+  /** Une mémoire courte, pour ne pas redemander à chaque affichage ce qui change lentement. Jamais de donnée personnelle. */
+  lireMemo(cle: string): Promise<{ valeur: unknown; quand: string } | undefined>;
+  ecrireMemo(cle: string, valeur: unknown, quand: string): Promise<void>;
+
   // Les places d'une même personne (limites.mts) : chacune porte la réservation qui l'occupe.
   lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined>;
   /** Atomique : vrai si la place était vide, ou occupée par `ancien` exactement. */
@@ -133,6 +137,7 @@ export class StockageMemoire implements Stockage {
   readonly absences = new Map<string, Absence>();
   readonly rappels = new Set<string>();
   readonly quotas = new Map<string, number>();
+  readonly memos = new Map<string, { valeur: unknown; quand: string }>();
   readonly places = new Map<string, { reservationId: string; priseLe: string }>();
   readonly injoignables = new Map<string, { motif: 'rebond' | 'plainte'; quand: string }>();
 
@@ -278,6 +283,13 @@ export class StockageMemoire implements Stockage {
     this.quotas.set(`${jour}#${cle}`, n + 1);
     return true;
   }
+  async lireMemo(cle: string): Promise<{ valeur: unknown; quand: string } | undefined> {
+    return structuredClone(this.memos.get(cle));
+  }
+  async ecrireMemo(cle: string, valeur: unknown, quand: string): Promise<void> {
+    this.memos.set(cle, structuredClone({ valeur, quand }));
+  }
+
   async lirePlace(cle: string): Promise<{ reservationId: string; priseLe: string } | undefined> {
     return this.places.get(cle);
   }

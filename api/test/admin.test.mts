@@ -481,3 +481,13 @@ test('à traiter : annulée, ou finie depuis plus d’un mois, elle n’apparaî
   m.etat.maintenant = new Date(Date.parse(autre.fin) + 31 * 86_400_000);
   assert.ok(!(await m.types()).some((t) => t[0] === 'decision'));
 });
+
+test('pilotage : réservé aux administrateurs, lisible même quand la mesure et la surveillance manquent, et sans donnée personnelle', async () => {
+  const m = await monde();
+  await m.reserver(m.creneauxDe('ilyas')[0]!);
+  assert.equal((await m.appeler({ methode: 'GET', chemin: '/v1/admin/pilotage' }, null)).statut, 401);
+  assert.equal((await m.appeler({ methode: 'GET', chemin: '/v1/admin/pilotage' }, { sub: 'x', groupes: [] })).statut, 403);
+  const r = await m.envoyer('GET', '/v1/admin/pilotage'), p = m.lire(r);
+  assert.equal(r.statut, 200); assert.equal(p.mesure, 'absente'); assert.equal(p.sante, null); assert.equal(p.reservations.total, 1);
+  assert.doesNotMatch(r.corps, /Camille|exemple\.fr|texte libre|33612345678/);
+});

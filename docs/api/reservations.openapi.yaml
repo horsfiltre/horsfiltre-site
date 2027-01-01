@@ -425,6 +425,43 @@ paths:
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '403': { $ref: '#/components/responses/Interdit' }
 
+  /v1/admin/pilotage:
+    get:
+      tags: [Administration]
+      operationId: lirePilotage
+      summary: De la visite à l'accompagnement, sur sept jours glissants (ADR-0015)
+      description: >-
+        Des totaux, jamais une personne. Les visites viennent de PostHog, gardées dix minutes ; les réservations et les échanges,
+        de la base de la plateforme. La réponse reste lisible quand la mesure ou la surveillance manque.
+      security: [{ cognitoAdministration: [] }]
+      responses:
+        '200':
+          description: Le pilotage.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [genereLe, mesure, titre, sous, conseil, visites, passages, reservations, semaines, origines, entrees, details, placesLibres, placesPrises, prochainLibre, sante]
+                properties:
+                  genereLe: { type: string, format: date-time }
+                  mesure: { type: string, enum: [ok, absente, indisponible] }
+                  titre: { type: string }
+                  sous: { type: string }
+                  conseil: { type: [object, 'null'] }
+                  visites: { type: integer }
+                  passages: { type: array, maxItems: 5, items: { type: object } }
+                  reservations: { type: object }
+                  semaines: { type: array, minItems: 8, maxItems: 8, items: { type: object } }
+                  origines: { type: array, maxItems: 10, items: { type: object } }
+                  entrees: { type: array, items: { type: object } }
+                  details: { type: object }
+                  placesLibres: { type: integer }
+                  placesPrises: { type: integer }
+                  prochainLibre: { type: [string, 'null'], format: date-time }
+                  sante: { type: [object, 'null'] }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+
   /v1/admin/reservations/{id}/suivi:
     post:
       tags: [Administration]
