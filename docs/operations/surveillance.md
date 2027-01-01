@@ -18,6 +18,8 @@ Le pourquoi est dans l'ADR-0010. Ici, le pas à pas, sous Windows (PowerShell). 
 
 Le premier passage de la surveillance s'affiche à la fin : `{"action":"rien"}`.
 
+4. **Retirer les deux secrets de GitHub.** Ils sont maintenant chiffrés dans AWS, et les installations suivantes n'en ont plus besoin.
+
 ## 2. Ranger les deux clés
 
 ```powershell
