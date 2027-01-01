@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PREPROD, PRODUCTION } from '../../public/assets/js/config.js';
 
+const MESURE = ['https://eu.i.posthog.com', 'https://eu-assets.i.posthog.com']; // PostHog, hébergé à Francfort (ADR-0012)
+
 // Le bloc d'un chemin dans public/_headers, tel que Cloudflare Pages le lit : le motif, puis ses lignes indentées.
 function bloc(motif) {
   const lignes = readFileSync('public/_headers', 'utf8').split('\n');
@@ -33,8 +35,15 @@ test('politique de /reserver/* : rien de permissif, et le contrôle anti-robot d
 
 test('politique de /reserver/* : aucune API en dehors de celles du projet', () => {
   const connect = directive(politique('/reserver/*'), 'connect-src');
-  const etrangeres = connect.filter((o) => o !== "'self'" && o !== PRODUCTION.api && o !== PREPROD.api && o !== 'https://cloudflareinsights.com');
+  const etrangeres = connect.filter((o) => o !== "'self'" && o !== PRODUCTION.api && o !== PREPROD.api && o !== 'https://cloudflareinsights.com' && !MESURE.includes(o));
   assert.deepEqual(etrangeres, []);
+});
+
+test('mesure d’audience : chaque page peut joindre PostHog en Europe, et aucun script ne vient de chez eux', () => {
+  for (const motif of ['/*', '/reserver/*']) {
+    for (const m of MESURE) assert.ok(directive(politique(motif), 'connect-src').includes(m), `${motif} ${m}`);
+    assert.ok(!directive(politique(motif), 'script-src').some((x) => x.includes('posthog')), motif);
+  }
 });
 
 test('les pages à jeton ne sont jamais mises en cache ni transmises par le référent', () => {

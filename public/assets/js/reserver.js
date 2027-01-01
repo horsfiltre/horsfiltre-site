@@ -31,6 +31,7 @@ const sel = creerSelecteur($('[data-agenda]'), {
     recap.hidden = false;
     if (barre) { $('[data-barre-quand]', barre).textContent = `${majuscule(jour(dt)).replace(/^(\S+) /, '$1 ')}, ${heure(dt)}`; barre.hidden = false; }
     cleCourante = null;
+    window.dispatchEvent(new CustomEvent('hf:mesure', { detail: { evenement: 'creneau' } }));
   },
 });
 // Le formulaire se montre une fois la liste chargée (ou en erreur, pour que l'erreur et « Réessayer » soient visibles).
