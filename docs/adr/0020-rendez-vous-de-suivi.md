@@ -1,6 +1,6 @@
 # ADR-0020 : les rendez-vous de suivi dans Les Coulisses
 
-- Statut : accepté, à l'essai sur la préproduction
+- Statut : proposée, à l’essai sur la préproduction
 - Date : 1er janvier 2027
 
 ## Décision
