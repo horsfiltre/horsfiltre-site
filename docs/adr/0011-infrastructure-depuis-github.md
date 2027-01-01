@@ -20,4 +20,4 @@ Date : 2027-01-01
 
 - Les deux clés ilert passent par les secrets de l'environnement `production`, puis sont rangées dans le magasin de paramètres. L'équipe les retire de GitHub aussitôt après.
 - Le rôle de déploiement garde des droits larges, comme prévu par l'ADR-0004 : à réduire d'après ce qui aura servi.
-- L'amorçage (`infra/terraform/amorcage`) reste manuel.
+- L'amorçage (`infra/terraform/amorcage`) reste manuel. Il doit être mis à jour une fois : GitHub nomme désormais le dépôt avec ses identifiants (`horsfiltre@348726965/horsfiltre-site@1435495896`), et le rôle attendait l'ancien nom.

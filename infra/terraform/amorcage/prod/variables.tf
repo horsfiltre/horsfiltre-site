@@ -10,9 +10,13 @@ variable "compte_id" {
 }
 
 variable "depot_github" {
-  description = "Dépôt GitHub autorisé à déployer, au format organisation/dépôt."
+  description = <<-EOT
+    Dépôt GitHub autorisé à déployer, tel que GitHub le nomme dans ses jetons : organisation@identifiant/dépôt@identifiant.
+    Les identifiants ne changent jamais : un dépôt recréé plus tard sous le même nom n'aurait aucun accès.
+    Mesuré le 1er janvier 2027 dans un jeton réel. Sans eux, AWS refuse (AccessDenied).
+  EOT
   type        = string
-  default     = "horsfiltre/horsfiltre-site"
+  default     = "horsfiltre@348726965/horsfiltre-site@1435495896"
 }
 
 variable "environnement_github" {
