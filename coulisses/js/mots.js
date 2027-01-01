@@ -1,5 +1,5 @@
 // Les mots et les dates, sans toucher à la page : tout se teste.
-export const ETAPES = { envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
+export const ETAPES = { a_relire: 'À relire', prete: 'Feu vert', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
 const TZ = 'Europe/Paris', JOUR = 86_400_000;
 const date = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: 'numeric', month: 'long' }), semaine = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'long' }), cle = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }), heure = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
 const maj = (t) => t[0].toLocaleUpperCase('fr') + t.slice(1);

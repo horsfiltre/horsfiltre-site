@@ -14,12 +14,14 @@
     "test": "node --test \"shared/test/*.test.mts\" \"api/test/*.test.mts\" \"admin/test/*.test.mjs\" \"coulisses/test/*.test.mjs\" \"tests/public/*.test.mjs\"",
     "test:integration": "node --test \"api/test-integration/*.integration.mts\"",
     "construire:api": "node scripts/construire-api.mjs",
+    "construire:pdf": "node scripts/construire-pdf.mjs",
     "construire:mesure": "node scripts/construire-mesure.mjs",
     "admin:dev": "wrangler pages dev admin --port 8788"
   },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "3.1153.0",
     "@aws-sdk/client-dynamodb": "3.1153.0",
+    "@aws-sdk/client-lambda": "3.1153.0",
     "@aws-sdk/client-sesv2": "3.1153.0",
     "@aws-sdk/client-ssm": "3.1153.0",
     "@aws-sdk/lib-dynamodb": "3.1153.0",
@@ -27,6 +29,7 @@
     "esbuild": "0.28.2",
     "html-validate": "11.17.0",
     "lighthouse": "13.5.0",
+    "pdfjs-dist": "6.4.299",
     "posthog-js": "1.466.2",
     "wrangler": "4.152.0"
   },

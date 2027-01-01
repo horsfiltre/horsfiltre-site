@@ -21,6 +21,8 @@ import { creerClientDocument, StockageDynamoDB } from './stockage-dynamodb.mts';
 import { creerVerificateurTurnstile } from './turnstile.mts';
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { MagasinDynamoDB } from './coulisses/magasin.mts';
+import { LambdaClient } from '@aws-sdk/client-lambda';
+import { fabriqueLambda } from './coulisses/fabrique.mts';
 import { creerInvitation } from './coulisses/invitation.mts';
 import { portierCognito } from './coulisses/portier.mts';
 
@@ -89,7 +91,7 @@ export type Configuration = {
   coulisses?: ConfigurationCoulisses | undefined;
 };
 
-export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[] };
+export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[]; moteur?: string };
 
 /** Tout ou rien, comme pour les e-mails. */
 export function lireConfigurationCoulisses(env: Record<string, string | undefined>): ConfigurationCoulisses | undefined {
@@ -98,7 +100,7 @@ export function lireConfigurationCoulisses(env: Record<string, string | undefine
   if (presentes.length < noms.length) throw new Error(`Configuration des Coulisses incomplète, variable(s) manquante(s) : ${noms.filter((n) => !env[n]?.trim()).join(', ')}`);
   const url = env.COULISSES_URL!.trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error('COULISSES_URL doit être une adresse https sans chemin');
-  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS) };
+  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS), ...(env.COULISSES_MOTEUR?.trim() ? { moteur: env.COULISSES_MOTEUR.trim() } : {}) };
 }
 
 export type ConfigurationCourriel = { expediteur: string; ensemble: string; copieInterne: string; urlSite: string };
@@ -208,6 +210,8 @@ export async function creerApplication(config: Configuration, injections: Inject
     portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
     urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
     inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
+    // Un seul essai, et une attente bornée : mieux vaut dire « réessayez » que laisser quelqu'un devant un rideau fermé.
+    ...(config.coulisses.moteur ? { fabrique: fabriqueLambda(new LambdaClient({ maxAttempts: 2 }), config.coulisses.moteur) } : {}),
   };
   const notifications = config.courriel && envoyer
     ? creerNotifications({

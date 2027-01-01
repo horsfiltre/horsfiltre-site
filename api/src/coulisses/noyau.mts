@@ -8,7 +8,8 @@
 //   - il peut être en ligne sans être visible (`essai`), puis ouvert à tous sans nouveau code.
 import { FORMAT_EMAIL_SIMPLE, nettoyerEmail } from './saisie.mts';
 import { Candidats, Defis, Sessions, cookieEfface, cookieSession, lireCookie, type Candidat } from './candidats.mts';
-import { ErreurVersion, rayon, type Magasin, type Rayon } from './magasin.mts';
+import { ErreurVersion, rayon, rayonCommun, type Magasin, type Rayon } from './magasin.mts';
+import type { Fabrication, Fabrique } from './fabrique.mts';
 import type { Portier } from './portier.mts';
 import { MODULES } from './modules/index.mts';
 import { dateParis } from '../../../shared/src/index.mts';
@@ -18,6 +19,10 @@ import { cleEssais } from '../reseau.mts';
 export type ContexteModule = {
   candidat: Readonly<Pick<Candidat, 'id' | 'prenom' | 'recherche' | 'premiereVisite'>>; accompagnant: string; maintenant: Date;
   rayon: Rayon; autre: (module: string) => Pick<Rayon, 'lire' | 'lister'>;
+  /** Commun à tous les candidats. Lisible par tous ; seule l'équipe peut y écrire. */
+  commun: Rayon;
+  /** Un code LaTeX devient un PDF. Compté par candidat et par jour. */
+  fabriquer: (code: string) => Promise<Fabrication>;
   requete: Record<string, string | undefined>; corps: () => unknown;
 };
 export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
@@ -38,8 +43,12 @@ export type DependancesCoulisses = {
   /** Candidats qui voient aussi les modules à l'essai. */
   essayeurs?: readonly string[];
   modules?: readonly ModuleServeur[];
+  /** Le moteur de CV. Absent : on le dit, et le reste fonctionne. */
+  fabrique?: Fabrique;
 };
 
+/** Un CV se refait beaucoup, un robot bien plus. L'équipe, elle, voit la page se refaire pendant qu'elle tape. */
+const FABRICATIONS_PAR_JOUR = { candidat: 80, equipe: 600 };
 const MAX_CODES_PAR_ADRESSE = 8, MAX_ESSAIS_PAR_CONNEXION = 60;
 const REFUS_CODE = () => probleme(422, 'code_refuse', 'Ce code ne convient pas. Vérifiez-le, ou demandez-en un nouveau.');
 const SORTIE = () => probleme(401, 'non_connecte', 'Votre session est terminée. Reconnectez-vous.');
@@ -64,27 +73,37 @@ async function qui(c: Contexte, d: DependancesCoulisses): Promise<Connecte | und
 }
 
 /** Ce qu'un module reçoit : le rayon de ce candidat, la lecture de ce qu'il a déclaré, et rien d'autre. */
-const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur, corps: unknown): Promise<ContexteModule> => ({
+const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur, corps: unknown, equipe: boolean): Promise<ContexteModule> => ({
   candidat: Object.freeze({ id: candidat.id, prenom: candidat.prenom, recherche: candidat.recherche, premiereVisite: candidat.premiereVisite }),
   accompagnant: await c.deps.prenomDe(candidat.accompagnantId), maintenant: c.maintenant, rayon: rayon(d.magasin, candidat.id, m.id),
   autre(nom) { if (!m.lit?.includes(nom)) throw new Error(`lecture_non_declaree:${m.id}:${nom}`); const { lire, lister } = rayon(d.magasin, candidat.id, nom); return { lire, lister }; },
+  commun: equipe ? rayonCommun(d.magasin, m.id) : lectureSeule(rayonCommun(d.magasin, m.id), m.id),
+  async fabriquer(code) {
+    if (!d.fabrique) throw new RefusModule(503, 'moteur_absent', 'La fabrication se repose un instant. Votre code est gardé.');
+    const jour = dateParis(c.maintenant), qui = equipe ? 'equipe' : 'candidat';
+    if (!(await c.deps.stockage.prendreQuota(`coulisses-cv:${qui}:${candidat.id}`, jour, FABRICATIONS_PAR_JOUR[qui]))) throw new RefusModule(429, 'trop_de_cv', 'Beaucoup d’essais aujourd’hui. Écrivez à votre accompagnant, il vous aide.');
+    const r = await d.fabrique(code);
+    if (!r.ok && r.type === 'occupe') throw new RefusModule(503, 'moteur_occupe', 'Beaucoup de CV en même temps. Réessayez dans un instant.');
+    return r;
+  },
   requete: c.req.requete, corps: () => corps,
 });
+const lectureSeule = (r: Rayon, module: string): Rayon => { const non = () => { throw new Error(`ecriture_interdite:${module}`); }; return { ...r, ecrire: non, supprimer: non }; };
 
 /** Ce qui attend l'équipe chez un candidat. Un module qui tombe se tait ; les autres répondent. */
 export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<string[]> =>
   (await Promise.all((d.modules ?? MODULES).filter((m) => m.etat !== 'ferme' && m.aFaire).map(async (m) => {
-    try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {})); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
+    try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {}, true)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
   }))).flat();
 
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
-export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string): Promise<Reponse> {
+export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;
   if (!m || !faire) return probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.');
   try {
     const corps = /^(GET|DELETE) /.test(cle) ? {} : objet(c, CORPS_MODULE);
     if (estReponse(corps)) return corps;
-    return json(200, await faire(await contexteDe(c, d, candidat, m, corps)) ?? {});
+    return json(200, await faire(await contexteDe(c, d, candidat, m, corps, equipe)) ?? {});
   } catch (e) {
     if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
     if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');

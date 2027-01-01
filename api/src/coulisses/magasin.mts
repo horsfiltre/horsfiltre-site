@@ -71,12 +71,16 @@ export class MagasinDynamoDB implements Magasin {
 }
 
 /** Le rayon d'un module dans le tiroir d'un candidat. C'est tout ce qu'un module reçoit : le reste n'existe pas pour lui. */
-export function rayon(magasin: Magasin, candidatId: string, module: string) {
-  const t = `CAND#${candidatId}`, p = `${module}#`, sans = <T,>(f: Fiche<T>): Fiche<T> => ({ ...f, cle: f.cle.slice(p.length) });
+export const rayon = (magasin: Magasin, candidatId: string, module: string) => dansTiroir(magasin, `CAND#${candidatId}`, module);
+/** Ce qu'un module partage entre tous les candidats, écrit par l'équipe seulement. */
+export const rayonCommun = (magasin: Magasin, module: string) => dansTiroir(magasin, 'COMMUN', module);
+function dansTiroir(magasin: Magasin, t: string, module: string) {
+  const p = `${module}#`, sans = <T,>(f: Fiche<T>): Fiche<T> => ({ ...f, cle: f.cle.slice(p.length) });
   return {
     lire: async <T,>(cle: string) => { const f = await magasin.lire<T>(t, p + cle); return f && sans(f); },
     lister: async <T,>(prefixe = '') => (await magasin.lister<T>(t, p + prefixe)).map(sans),
-    ecrire: async <T,>(cle: string, valeur: T, version: number) => sans(await magasin.ecrire<T>(t, p + cle, valeur, version)),
+    /** `expireLe` : en secondes. Une écriture sans date garde la ligne pour de bon. */
+    ecrire: async <T,>(cle: string, valeur: T, version: number, expireLe?: number) => sans(await magasin.ecrire<T>(t, p + cle, valeur, version, expireLe)),
     supprimer: (cle: string) => magasin.supprimer(t, p + cle),
   };
 }

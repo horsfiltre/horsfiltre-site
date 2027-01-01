@@ -34,6 +34,11 @@ test('isolement : un module ne touche ni à la page, ni à un autre module, ni a
     for (const [, chemin] of code.matchAll(/from '([^']+)'/g)) assert.ok(/^\.\.\/\.\.\/js\//.test(chemin), `${d}/${f} importe ${chemin}`);
   }
 });
+test('copies : la page, le code et le lecteur de PDF sont les mêmes des deux côtés, et le lecteur est celui de la version épinglée', async () => {
+  for (const f of ['page.js', 'latex.js']) assert.equal(readFileSync(join(racine, 'js', f), 'utf8'), readFileSync(join(racine, '../admin/js', f), 'utf8'), f);
+  const { FICHIERS, lire } = await import('../../scripts/construire-pdf.mjs');
+  for (const [f, nom] of Object.entries(FICHIERS)) assert.equal(readFileSync(join(racine, '..', f), 'utf8'), lire(nom), `${f} : npm run construire:pdf`);
+});
 test('patch : l’administration et le téléphone découpent avec exactement les mêmes règles', () => { assert.equal(readFileSync(join(racine, 'js/patch.js'), 'utf8'), readFileSync(join(racine, '../admin/js/patch.js'), 'utf8')); });
 test('page : aucun script ni style intégré, jamais référencée', () => {
   const html = readFileSync(join(racine, 'index.html'), 'utf8');

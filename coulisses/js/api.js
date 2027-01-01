@@ -4,7 +4,7 @@ export function creerApi(base, fetchImpl = (...a) => fetch(...a)) {
   return async function appeler(methode, chemin, corps) {
     let r;
     try {
-      r = await fetchImpl(`${base}/v1/coulisses${chemin}`, { method: methode, credentials: 'include', signal: AbortSignal.timeout(12_000), ...(corps === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(corps) }) });
+      r = await fetchImpl(`${base}/v1/coulisses${chemin}`, { method: methode, credentials: 'include', signal: AbortSignal.timeout(chemin.endsWith('/fabriquer') ? 28_000 : 12_000), ...(corps === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(corps) }) });
     } catch { throw new ErreurApi(0, 'reseau', 'Pas de réseau. Réessayez dans un instant.'); }
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new ErreurApi(r.status, d?.code ?? 'inconnue', d?.title ?? 'Une erreur s’est produite. Réessayez dans un instant.');

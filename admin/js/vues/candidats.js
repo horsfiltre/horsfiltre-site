@@ -3,11 +3,13 @@ import { h, champ } from '../dom.js';
 import { RECHERCHES } from '../mots.js';
 import { dateParis, heureParis, heureTexte, instantParis, libelleCourt } from '../paris.js';
 import { messageErreur } from '../api.js';
+import { atelier } from '../atelier.js';
 import { ecrire } from '../ecrire.js';
 
-const ETAPES = { envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
-const DOCUMENTS = [['patch', 'Patch'], ['cv', 'CV'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['offre', 'Offre'], ['entreprise', 'Entreprise']];
+const ETAPES = { a_relire: 'À relire', prete: 'Feu vert donné', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
+const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['offre', 'Offre'], ['entreprise', 'Entreprise']];
 const RELIRE_MS = 20_000;
+const pluriel = (n, un, des) => (n > 1 ? `${n} ${des}` : un);
 const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
 const venue = (c) => (c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
 
@@ -42,30 +44,57 @@ async function dossier(el, ctx, id) {
   // -------------------------------------------------------------------------------- les candidatures
   async function lireCandidatures() {
     d.candidatures = (await ctx.api.get(m('candidatures'))).candidatures;
-    const manque = d.candidatures.filter((x) => !x.documents.patch && !['refusee', 'signee'].includes(x.etape)).length;
-    blocs.ecrire.replaceChildren(h('h3', {}, manque ? (manque === 1 ? 'Un patch à écrire.' : `${manque} patchs à écrire.`) : 'Ses candidatures.'),
-      h('div', { class: 'liste-d' }, d.candidatures.map((x) => { const faits = DOCUMENTS.filter(([k]) => x.documents[k]).map(([, n]) => n); return ligne(x.entreprise, `${x.poste}. ${ETAPES[x.etape]}. ${faits.length ? faits.join(', ') : 'Rien d’écrit'}`, () => ouvrirCandidature(x), !x.documents.patch && !['refusee', 'signee'].includes(x.etape)); })),
+    const fini = (x) => ['refusee', 'signee'].includes(x.etape), avantEnvoi = (x) => ['a_relire', 'prete'].includes(x.etape), sansPatch = (x) => !x.documents.patch && !fini(x) && !avantEnvoi(x);
+    const cvDe = (x) => d.cv.offres?.find((v) => v.candidatureId === x.id), bloque = (x) => d.cv.aides?.some((a) => a.id === x.id);
+    const dit = (x) => { const v = cvDe(x); return bloque(x) ? `${c.prenom} est bloqué sur une ligne` : !v ? 'Pas encore de CV' : v.aLire ? 'Nouveau, à lire' : v.proposee ? `En attente de la réponse de ${c.prenom}` : x.etape === 'a_relire' ? 'Lu, feu vert à donner' : `Confirmé, ${libelleCourt(v.actuelle.le)}`; };
+    const cvAttend = (x) => bloque(x) || cvDe(x)?.aLire || (x.etape === 'a_relire' && cvDe(x)?.actuelle && !cvDe(x).proposee), n = d.candidatures.filter(cvAttend).length, k = d.candidatures.filter(sansPatch).length;
+    const phrase = [n ? pluriel(n, 'un CV à lire', 'CV à lire') : null, k ? pluriel(k, 'un patch à écrire', 'patchs à écrire') : null].filter(Boolean).join(', ');
+    blocs.ecrire.replaceChildren(h('h3', {}, phrase ? `${phrase[0].toLocaleUpperCase('fr')}${phrase.slice(1)}.` : 'Ses candidatures.'),
+      h('div', { class: 'offres-d' }, [...d.candidatures].sort((a, b) => Number(cvAttend(b)) - Number(cvAttend(a)) || Number(sansPatch(b)) - Number(sansPatch(a))).map((x) => {
+        const faits = DOCUMENTS.filter(([q]) => x.documents[q]).map(([, t]) => t);
+        return h('article', {}, h('p', { class: 'offre-t' }, h('b', {}, x.entreprise), h('span', {}, `${x.poste}. ${ETAPES[x.etape]}.`)), h('div', {}, h('button', { type: 'button', class: cvAttend(x) ? 'attend' : '', onclick: () => ouvrirCvDe(x) }, h('b', {}, 'Son CV'), h('span', {}, dit(x))), h('button', { type: 'button', class: sansPatch(x) ? 'attend' : '', onclick: () => ouvrirCandidature(x) }, h('b', {}, 'Son dossier'), h('span', {}, faits.length ? faits.join(', ') : 'Rien d’écrit'))));
+      })),
       ajouter('Ajouter une candidature', () => { const e = h('input', { maxlength: '80', autocomplete: 'off' }), p = h('input', { maxlength: '120', autocomplete: 'off' }), l = h('input', { type: 'url', placeholder: 'https://', autocomplete: 'off' }); demander('Une candidature', [champ('Entreprise', e), champ('Poste', p), champ('Lien de l’offre, facultatif', l)], 'Ajouter', async () => { const x = await ctx.api.post(m('candidatures'), { entreprise: e.value, poste: p.value, lien: l.value }); await lireCandidatures(); setTimeout(() => ouvrirCandidature(x)); }); }));
   }
   const ouvrirCandidature = (x) => ecrire({
     titre: x.entreprise, sous: x.poste, prenom: c.prenom, cle: `${id}:${x.id}`, pages: DOCUMENTS.map(([k, nom]) => ({ k, nom, forme: k === 'patch' ? 'patch' : ['lettre', 'message'].includes(k) ? 'courrier' : 'page', texte: x.documents[k] ?? '' })),
-    reprises: { cv: (d.cv ?? []).map((v) => ({ nom: v.domaine, texte: v.texte })) }, lien: x.lien,
+    lien: x.lien,
     async garder(k, texte) { const r = await ctx.api.put(m('candidatures', '/document'), { id: x.id, quoi: k, texte, version: x.versionDocuments }); x.documents = r.documents; x.versionDocuments = r.versionDocuments; },
     relire: async () => { await lireCandidatures(); const y = d.candidatures.find((z) => z.id === x.id); Object.assign(x, y); return x.documents; }, fermer: lireCandidatures,
   });
 
   // -------------------------------------------------------------------------------- les CV
+  const apresCv = async () => { await Promise.all([lireCv(), lireCandidatures()]); };
   async function lireCv() {
-    d.cv = (await ctx.api.get(m('cv'))).cv;
-    blocs.cv.replaceChildren(h('h3', {}, 'Ses CV.'), h('div', { class: 'liste-d' }, d.cv.map((v) => ligne(v.domaine, v.par === 'candidat' ? `Modifié par ${c.prenom}, ${libelleCourt(v.modifieLe)}` : v.accordLe ? `${c.prenom} a dit : c’est bien moi` : `${c.prenom} ne l’a pas encore validé`, () => ouvrirCv(v)))),
-      ajouter('Écrire un CV', () => { const o = h('input', { maxlength: '60', placeholder: 'Gestion de projet', autocomplete: 'off' }); demander('Un CV par domaine', [champ('Domaine', o)], 'Écrire', async () => { if (!o.value.trim()) throw Object.assign(new Error(), { message: '' }); setTimeout(() => ouvrirCv({ domaine: o.value.trim(), texte: '', version: 0 })); }); }));
+    d.cv = await ctx.api.get(m('cv'));
+    const etat = (v) => (d.cv.aides.some((a) => a.id === v.id) ? `${c.prenom} est bloqué sur une ligne` : v.aLire ? `${c.prenom} l’a changé, ${libelleCourt(v.actuelle.le)}` : v.proposee ? `En attente de la réponse de ${c.prenom}` : `Confirmé, ${libelleCourt(v.actuelle.le)}`);
+    blocs.cv.replaceChildren(h('h3', {}, 'Ses CV de base.'), h('div', { class: 'liste-d' }, d.cv.bases.map((v) => ligne(v.domaine, etat(v), () => ouvrirBase(v), v.aLire || d.cv.aides.some((a) => a.id === v.id)))),
+      ajouter('Ajouter un CV de base', () => { const o = h('input', { maxlength: '60', placeholder: 'Gestion de projet', autocomplete: 'off' }); demander('Un CV par domaine', [champ('Domaine', o)], 'Ouvrir l’atelier', async () => { if (!o.value.trim()) throw Object.assign(new Error(), { message: '' }); setTimeout(() => ouvrirBase({ domaine: o.value.trim(), actuelle: null, proposee: null, version: 0 })); }); }),
+      ajouter(d.cv.consignes ? 'Vos consignes pour Claude' : 'Écrire vos consignes pour Claude', async () => {
+        const r = await ctx.api.get(m('cv', '/consignes')), z = h('textarea', { rows: '12', spellcheck: 'true' }); z.value = r.texte;
+        demander('Vos consignes', [h('p', { class: 'sous' }, 'Les mêmes pour tous vos candidats. Elles partent avec leur CV et l’offre, quand ils touchent « Tout copier pour Claude ».'), champ('Le texte', z)], 'Enregistrer', async () => { await ctx.api.put(m('cv', '/consignes'), { texte: z.value, version: r.version }); await lireCv(); ctx.annoncer('C’est enregistré pour tous.'); });
+      }));
   }
-  const ouvrirCv = (v) => ecrire({
-    titre: v.domaine, sous: 'CV', prenom: c.prenom, cle: `${id}:cv:${v.id ?? v.domaine}`, pages: [{ k: 'cv', nom: 'CV', forme: 'page', texte: v.texte }],
-    reprises: { cv: d.cv.filter((x) => x.id !== v.id).map((x) => ({ nom: x.domaine, texte: x.texte })) },
-    async garder(_k, texte) { Object.assign(v, await ctx.api.put(m('cv'), { ...(v.id ? { id: v.id } : {}), domaine: v.domaine, texte, version: v.version })); },
-    relire: async () => { await lireCv(); Object.assign(v, d.cv.find((x) => x.id === v.id)); return { cv: v.texte }; }, fermer: lireCv,
-  });
+  /** Ouvre l'atelier sur la version la plus récente : celle où il est bloqué, celle qu'on lui a proposée, ou la sienne. */
+  async function ouvrirAtelier({ v, vers, titre, sous, nom, offre, feuVert, feuAvecEnvoi }) {
+    const aide = d.cv.aides.find((a) => a.id === (v?.id ?? vers.candidatureId)), e = v?.proposee ?? v?.actuelle;
+    try {
+      const code = aide?.code ?? (e ? (await ctx.api.post(m('cv', '/lire'), { empreinte: e.empreinte })).code : '');
+      if (v?.aLire) v = await ctx.api.put(m('cv', '/vu'), { id: v.id });
+      atelier({
+        titre, sous, prenom: c.prenom, nom, offre, code, faute: aide ? { ligne: aide.ligne, dit: aide.dit } : null, reference: v?.actuelle?.empreinte ?? null, cle: `${id}:cv:${v?.id ?? vers.candidatureId ?? vers.domaine}`,
+        departs: d.cv.bases.filter((b) => b.id !== v?.id).map((b) => ({ nom: b.domaine, code: async () => (await ctx.api.post(m('cv', '/lire'), { empreinte: (b.proposee ?? b.actuelle).empreinte })).code })),
+        fabriquer: (x) => ctx.api.post(m('cv', '/fabriquer'), { code: x }), lire: (empreinte) => ctx.api.post(m('cv', '/lire'), { empreinte }),
+        async envoyer(empreinte, image) { await ctx.api.put(m('cv', '/proposer'), { empreinte, vignette: image, version: v?.version ?? 0, ...vers }); await feuAvecEnvoi?.(); ctx.annoncer(`C’est chez ${c.prenom}. Rien ne change tant que vous n’avez pas son accord.`); },
+        feuVert: feuVert ?? null, fermer: apresCv,
+      });
+    } catch (x) { ctx.signaler(x); }
+  }
+  const ouvrirBase = (v) => ouvrirAtelier({ v: v.id ? v : null, vers: v.id ? { id: v.id } : { domaine: v.domaine }, titre: v.domaine, sous: 'CV de base', nom: v.domaine });
+  function ouvrirCvDe(x) {
+    const vert = async () => { await ctx.api.put(m('candidatures', '/feu-vert'), { id: x.id, version: x.version }); };
+    return ouvrirAtelier({ v: d.cv.offres.find((v) => v.candidatureId === x.id) ?? null, vers: { candidatureId: x.id }, titre: x.entreprise, sous: `Son CV. ${x.poste}`, nom: x.entreprise, offre: x.documents.offre, ...(x.etape === 'a_relire' ? { feuVert: async () => { await vert(); ctx.annoncer(`Feu vert donné. ${c.prenom} peut postuler.`); }, feuAvecEnvoi: vert } : {}) });
+  }
 
   // -------------------------------------------------------------------------------- les entretiens
   async function lireEntretiens() {
@@ -119,8 +148,8 @@ async function dossier(el, ctx, id) {
   // Une partie en panne le dit chez elle ; les autres restent utilisables.
   const poser = async (bloc, lire) => { try { await lire(); } catch (e) { if (e.statut === 401) throw e; bloc.replaceChildren(h('p', { class: 'discret' }, messageErreur(e)), ajouter('Réessayer', () => poser(bloc, lire))); } };
   montrerAcces(c);
-  d = { candidatures: [], cv: [], entretiens: [] };
-  await Promise.all([poser(blocs.ecrire, lireCandidatures).then(() => poser(blocs.entretiens, lireEntretiens)), poser(blocs.cv, lireCv), lireMessages().catch(ctx.signaler), poser(blocs.bloquait, lireParcours)]);
+  d = { candidatures: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
+  await Promise.all([poser(blocs.cv, lireCv).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, lireEntretiens)), lireMessages().catch(ctx.signaler), poser(blocs.bloquait, lireParcours)]);
   const minuteur = setInterval(() => { if (!document.hidden) lireMessages().catch(() => {}); }, RELIRE_MS);
   return () => { clearInterval(minuteur); document.querySelector('dialog.ecrire')?.remove(); };
 }

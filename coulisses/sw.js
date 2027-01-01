@@ -5,7 +5,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const n of await caches.keys()) if (n !== COPIE) await caches.delete(n); await self.clients.claim(); })()));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return; // les données passent par les modules, jamais par ici
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/v1/')) return; // les données passent par les modules, jamais par ici
   e.respondWith((async () => {
     try {
       const r = await fetch(e.request);

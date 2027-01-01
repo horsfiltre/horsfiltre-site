@@ -20,22 +20,21 @@ export function apercu(forme, texte) {
 
 /**
  * @param {{ titre: string, sous: string, prenom: string, cle: string, lien?: string | null, pages: { k: string, nom: string, forme: string, texte: string }[],
- *   reprises?: Record<string, { nom: string, texte: string }[]>, garder: (k: string, texte: string) => Promise<void>, relire: () => Promise<Record<string, string>>, fermer: () => unknown }} o
+ *   garder: (k: string, texte: string) => Promise<void>, relire: () => Promise<Record<string, string>>, fermer: () => unknown }} o
  */
 export function ecrire(o) {
   const cle = (p) => `${o.cle}:${p.k}`, erreur = h('p', { class: 'fiche-erreur', role: 'alert' }), aide = h('p', { class: 'aide-e' }), zone = h('textarea', { spellcheck: 'true' }), ecran = h('div', { class: 'ecran-a', tabindex: '0', role: 'region', 'aria-label': `Le téléphone de ${o.prenom}` });
-  const ok = h('button', { type: 'button', class: 'principal' }), reprendre = h('div', { class: 'reprises' }), voir = h('button', { type: 'button', class: 'lien voir' });
+  const ok = h('button', { type: 'button', class: 'principal' }), voir = h('button', { type: 'button', class: 'lien voir' });
   const onglets = h('div', { class: 'onglets-e', role: 'group', 'aria-label': 'Documents', hidden: o.pages.length < 2 }, o.pages.map((p) => h('button', { type: 'button', onclick: () => montrer(p) }, p.nom)));
   const boite = h('dialog', { class: 'ecrire', 'aria-label': `Écrire pour ${o.prenom} : ${o.titre}` },
     h('header', {}, h('div', {}, h('h2', {}, o.titre), h('p', {}, o.sous, o.lien ? [' · ', h('a', { href: o.lien, target: '_blank', rel: 'noopener noreferrer' }, 'L’offre')] : null)), h('button', { type: 'button', class: 'lien', onclick: () => boite.close() }, 'Fermer')),
-    onglets, h('div', { class: 'deux-e' }, h('div', { class: 'texte-e' }, aide, zone, reprendre), h('div', { class: 'tel' }, ecran)), h('footer', {}, erreur, h('div', {}, voir, ok)));
+    onglets, h('div', { class: 'deux-e' }, h('div', { class: 'texte-e' }, aide, zone), h('div', { class: 'tel' }, ecran)), h('footer', {}, erreur, h('div', {}, voir, ok)));
   let page = o.pages[0], image = 0;
   const change = (p) => p.saisi !== undefined && p.saisi.trim() !== p.texte.trim();
   function peindre() { image = 0; ecran.replaceChildren(...apercu(page.forme, zone.value)); }
   function etat() {
     ok.disabled = !change(page); ok.textContent = change(page) ? `Mettre chez ${o.prenom}` : page.texte ? `C’est chez ${o.prenom}` : 'Rien à envoyer';
     [...onglets.children].forEach((b, i) => { const p = o.pages[i]; b.setAttribute('aria-pressed', String(p === page)); b.classList.toggle('plein-e', Boolean(p.texte)); b.classList.toggle('modifie', change(p)); });
-    reprendre.replaceChildren(...(zone.value.trim() ? [] : (o.reprises?.[page.k] ?? []).map((r) => h('button', { type: 'button', class: 'secondaire', onclick: () => { zone.value = r.texte; saisir(); zone.focus(); } }, `Partir du CV « ${r.nom} »`))));
   }
   function saisir() { page.saisi = zone.value; if (change(page)) garde.ecrire(cle(page), zone.value); else garde.oublier(cle(page)); etat(); image ||= requestAnimationFrame(peindre); }
   function montrer(p) {

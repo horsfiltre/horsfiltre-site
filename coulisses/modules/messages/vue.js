@@ -10,6 +10,7 @@ export function affiches(ctx, d) {
   const dernier = d.messages.findLast((m) => m.de === 'equipe');
   return d.nouveaux && dernier ? [{ rang: 30, haut: `${ctx.moi.accompagnant} vous a écrit`, titre: d.nouveaux > 1 ? `${d.nouveaux} messages.` : 'Un message.', texte: dernier.texte.length > 90 ? `${dernier.texte.slice(0, 88).trimEnd()}…` : dernier.texte, bouton: 'Répondre', etoffe: 1, nom: 'Messages', geste: () => ouvrir(ctx, d) }] : [];
 }
+export const gestes = { ouvrir: (ctx, d) => ouvrir(ctx, d) };
 const bulle = (m) => h('div', { class: `bulle${m.de === 'candidat' ? ' moi' : ''}` }, m.texte, h('time', { datetime: m.le }, `${depuis(m.le)}, ${lHeure(m.le)}`));
 
 export function ouvrir(ctx, d) {

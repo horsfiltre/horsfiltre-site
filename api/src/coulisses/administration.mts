@@ -44,8 +44,9 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
   ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, `candidats/${ID}/m/([a-z][a-z-]{1,23})(/[\\w/-]{1,80})?`, 'admin_module', async (c, d) => {
     const [id, nom, chemin = ''] = c.parametres as [string, string, string?], f = await new Candidats(d.magasin).lire(id);
     if (!f) return introuvable();
-    const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`);
-    if (methode !== 'GET' && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
+    const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`, true);
+    // Une page refaite pendant la frappe n'est pas une action : rien n'est encore envoyé.
+    if (methode !== 'GET' && !/^\/(fabriquer|lire)$/.test(chemin) && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
     return r;
   })),
   route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {

@@ -61,6 +61,13 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
     async api(methode, chemin = '', corps) { try { return await api(methode, `/m/${m.id}${chemin}`, corps); } catch (e) { if (e.statut === 401) sortir(); throw e; } },
     /** Ce qu'un autre module a affiché, en lecture, et seulement s'il l'a déclaré. */
     autre(id) { if (!m.lit?.includes(id)) throw new Error(`lecture_non_declaree:${m.id}:${id}`); return structuredClone(donnees.get(id) ?? null); },
+    /** Demander à un autre module l'un de ses écrans (`gestes`). Il travaille avec ses propres droits, et on ne reçoit que ce qu'il rend. */
+    demander(id, quoi, ...reste) {
+      if (!m.lit?.includes(id)) throw new Error(`lecture_non_declaree:${m.id}:${id}`);
+      const f = vues.get(id)?.gestes?.[quoi], d = donnees.get(id);
+      if (!f || !d) { dire('Cette page se repose un instant.'); return undefined; }
+      try { return f(contextes.get(id), d, ...reste); } catch (e) { signaler(id, e.name); dire('Cette page se repose un instant.'); return undefined; }
+    },
     memoire: memoire(`m:${m.id}`), ouvrir, fermer, dire,
     /** Après une écriture : on relit ce module et ceux qui dépendent de lui, puis la scène suit. */
     async relire() { await Promise.all(tous.filter((x) => x === m || x.lit?.includes(m.id)).map(charger)); redessiner(); return donnees.get(m.id); },

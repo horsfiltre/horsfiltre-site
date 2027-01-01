@@ -1,1 +1,1 @@
-export default { id: 'candidatures', contrat: 2, titre: 'Vos candidatures', place: 'etage', ordre: 10, lit: ['entretiens'], charger: () => import('./vue.js') };
+export default { id: 'candidatures', contrat: 2, titre: 'Vos candidatures', place: 'etage', ordre: 10, lit: ['entretiens', 'cv'], charger: () => import('./vue.js') };
