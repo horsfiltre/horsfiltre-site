@@ -33,10 +33,12 @@ export function dateParis(instant) {
 
 export const aujourdhuiParis = (maintenant = new Date()) => dateParis(maintenant);
 export const heureParis = (iso) => heureFmt.format(new Date(iso));
-export const libelleJour = (iso) => libelleJourFmt.format(new Date(iso));
+export const libelleJour = (iso) => libelleJourFmt.format(new Date(iso)).replace(/ 1 /, ' 1er ');
 export const libelleCourt = (iso) => libelleCourtFmt.format(new Date(iso));
 
 export function ajouterJours(date, n) {
   const [a, m, j] = date.split('-').map(Number);
   return new Date(Date.UTC(a, m - 1, j + n)).toISOString().slice(0, 10);
 }
+/** « 18 h 30 », ou « 18 h » pour une heure ronde. Les espaces ne se coupent pas. */
+export const heureTexte = (iso) => { const [heures, minutes] = heureParis(iso).split(':'); return `${Number(heures)}\u00a0h${minutes === '00' ? '' : `\u00a0${minutes}`}`; };

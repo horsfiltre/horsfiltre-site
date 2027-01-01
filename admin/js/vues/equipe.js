@@ -8,7 +8,7 @@ export async function monter(el, ctx) {
 async function afficher(el, ctx) {
   const accompagnants = await ctx.accompagnants();
   el.replaceChildren(
-    h('h2', {}, 'Équipe'),
+    h('h2', { class: 'grand' }, 'L’équipe.'),
     h('p', { class: 'discret' }, 'Le lien de visioconférence de chaque accompagnant est donné aux personnes qui réservent avec lui. Utilisez le lien « Créer une réunion pour plus tard » de votre compte Google Meet.'),
     ...accompagnants.map((a) => carte(a, el, ctx)),
   );

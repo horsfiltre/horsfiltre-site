@@ -4,6 +4,7 @@
 import {
   DUREE_MINUTES,
   ErreurMetier,
+  ISSUES,
   PAUSE_MINUTES,
   diagnostiquerConflits,
   identifiantCreneau,
@@ -13,9 +14,11 @@ import {
   type Absence,
   type Accompagnant,
   type Creneau,
+  type Issue,
   type Regle,
   type Reservation,
 } from '../../shared/src/index.mts';
+import { listerATraiter } from './a-traiter.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
 import { ENTETES_COMMUNS, FORMAT_DATE, ID, depuisErreurMetier, json, lireJson, prevenir, probleme, type Contexte, type Reponse, type Requete, type Route } from './commun.mts';
 
@@ -85,6 +88,7 @@ const vueCreneau = (c: Creneau, maintenant: Date) => ({
 const vueReservation = (r: Reservation, maintenant: Date) => ({
   id: r.id, debut: r.debut, fin: r.fin, canal: r.canal, statut: r.statut === 'confirmee' && Date.parse(r.fin) <= maintenant.getTime() ? 'passee' : r.statut,
   accompagnantId: r.accompagnantId, prenom: r.prenom, email: r.email, whatsapp: r.whatsapp, recherche: r.recherche, motivation: r.motivation, creeLe: r.creeLe,
+  issue: r.issue ?? null,
 });
 
 // ------------------------------------------------------------------------------------------------ validation
@@ -324,6 +328,34 @@ export const ROUTES_ADMIN: Route[] = [
       if (e instanceof ErreurMetier) return depuisErreurMetier(e);
       throw e;
     }
+  }),
+
+  route('POST', chemin(`reservations/${ID}/suivi`), 'admin_suivre_reservation', async (c) => {
+    const reservation = await c.deps.stockage.lireReservation(c.parametres[0]!);
+    if (!reservation) return introuvable();
+    const corps = lireJson(c.req);
+    if (!corps.ok) return corps.reponse;
+    const { vue, joint, garde, issue } = objet(corps.valeur);
+    const gestes = { vue, joint, garde };
+    for (const [nom, v] of Object.entries(gestes)) if (v !== undefined && v !== true) return donneesInvalides({ [nom]: 'La seule valeur possible est « true ».' });
+    if (issue !== undefined && issue !== null && !ISSUES.some((i) => i === issue)) return donneesInvalides({ issue: 'Choisissez « accompagne », « sans_suite » ou « absent ».' });
+    if (!vue && !joint && !garde && issue === undefined) return donneesInvalides({ issue: 'Indiquez ce qui a été vu ou décidé.' });
+    if (issue && reservation.statut === 'annulee') return probleme(409, 'reservation_deja_annulee', 'Cet échange a été annulé.');
+    if (issue && Date.parse(reservation.debut) > c.maintenant.getTime()) return probleme(409, 'echange_a_venir', "Cet échange n'a pas encore eu lieu.");
+    const notee = await c.deps.stockage.noterSuivi(reservation.id, {
+      ...(vue ? { vuPour: reservation.debut } : {}), ...(joint ? { jointPour: reservation.debut } : {}), ...(garde ? { gardePour: reservation.debut } : {}), ...(issue !== undefined ? { issue: issue as Issue | null } : {}),
+    });
+    auditer(c, issue !== undefined ? 'issue_notee' : 'suivi_note', notee.id);
+    return json(200, vueReservation(notee, c.maintenant));
+  }),
+
+  route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {
+    const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant);
+    auditer(c, 'a_traiter_consulte');
+    return json(200, {
+      genereLe: c.maintenant.toISOString(), prochainLibre,
+      choses: choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null })),
+    });
   }),
 
   // ---------------------------------------------------------------------------------------- conflits (ajout au contrat)

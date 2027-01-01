@@ -43,7 +43,7 @@ async function monde() {
   return { stockage, etat, appeler, envoyer, lire, creneauxDe, reserver };
 }
 
-/** Les 15 routes d'administration, avec un identifiant plausible pour celles qui en ont un. */
+/** Les 17 routes d'administration, avec un identifiant plausible pour celles qui en ont un. */
 const ID = 'ABCDEFGHJKMNPQRSTVWXYZ0123';
 const TOUTES = [
   ['GET', '/v1/admin/accompagnants'], ['PATCH', '/v1/admin/accompagnants/ilyas'],
@@ -51,11 +51,12 @@ const TOUTES = [
   ['GET', '/v1/admin/absences'], ['POST', '/v1/admin/absences'], ['DELETE', `/v1/admin/absences/${ID}`],
   ['GET', '/v1/admin/creneaux'], ['POST', '/v1/admin/creneaux'], ['PATCH', `/v1/admin/creneaux/${ID}`],
   ['GET', '/v1/admin/reservations'], ['POST', `/v1/admin/reservations/${ID}/annulation`], ['GET', '/v1/admin/conflits'],
+  ['GET', '/v1/admin/a-traiter'], ['POST', `/v1/admin/reservations/${ID}/suivi`],
 ] as const;
 
 // ---------------------------------------------------------------------------------------------- contrôle d'accès
 
-test('accès : sans identité, chacune des 15 routes répond 401 et ne touche à rien', async () => {
+test('accès : sans identité, chacune des 17 routes répond 401 et ne touche à rien', async () => {
   const m = await monde();
   const avant = m.stockage.creneaux.size;
   for (const [methode, chemin] of TOUTES) {
@@ -67,7 +68,7 @@ test('accès : sans identité, chacune des 15 routes répond 401 et ne touche à
   assert.equal(m.stockage.creneaux.size, avant);
 });
 
-test('accès : une identité hors du groupe des administrateurs reçoit 403 sur chacune des 15 routes, sans aucun effet', async () => {
+test('accès : une identité hors du groupe des administrateurs reçoit 403 sur chacune des 17 routes, sans aucun effet', async () => {
   const m = await monde();
   const avant = { creneaux: m.stockage.creneaux.size, regles: m.stockage.regles.size };
   for (const groupes of [[], ['candidats'], ['administrateur'], ['administrateurs-externes'], ['ADMINISTRATEURS'], ['xadministrateurs']]) {
@@ -354,7 +355,7 @@ test('réservations : la liste montre les coordonnées à l’équipe, avec « p
   assert.equal((await m.envoyer('GET', '/v1/admin/reservations')).statut, 400);
   const liste = m.lire(await m.envoyer('GET', '/v1/admin/reservations', undefined, { du: '2026-11-16', au: '2026-11-30' }));
   assert.equal(liste.length, 1);
-  assert.deepEqual(Object.keys(liste[0]).sort(), ['accompagnantId', 'canal', 'creeLe', 'debut', 'email', 'fin', 'id', 'motivation', 'prenom', 'recherche', 'statut', 'whatsapp']);
+  assert.deepEqual(Object.keys(liste[0]).sort(), ['accompagnantId', 'canal', 'creeLe', 'debut', 'email', 'fin', 'id', 'issue', 'motivation', 'prenom', 'recherche', 'statut', 'whatsapp']);
   assert.equal(liste[0].email, 'candidat@exemple.fr');
   assert.equal(liste[0].statut, 'confirmee');
   m.etat.maintenant = new Date('2026-11-25T09:00:00Z');
@@ -419,4 +420,64 @@ test('audit : un accès refusé est journalisé comme tel, sans acteur d’admin
   const e = m.etat.evenements.find((x) => x.evenement === 'requete')!;
   assert.equal(e.statut, 401);
   assert.equal(e.acteur, undefined);
+});
+
+// ---------------------------------------------------------------------------------------------- à traiter
+
+async function tableau() {
+  const m = await monde();
+  const types = async () => (m.lire(await m.envoyer('GET', '/v1/admin/a-traiter')).choses as any[]).map((c) => [c.type, c.urgent, c.reservation?.id ?? null]);
+  const suivre = (id: string, corps: unknown) => m.envoyer('POST', `/v1/admin/reservations/${id}/suivi`, corps);
+  return { ...m, types, suivre };
+}
+
+test('à traiter : une réservation est nouvelle, puis vue, puis proche, puis urgente, puis à décider, puis réglée', async () => {
+  const m = await tableau();
+  const r = await m.reserver(m.creneauxDe('sarah')[0]!), debut = Date.parse(r.debut), a = (ms: number) => { m.etat.maintenant = new Date(ms); };
+  assert.deepEqual(await m.types(), [['nouvelle', false, r.id]]);
+  assert.equal((await m.suivre(r.id, { vue: true })).statut, 200);
+  assert.deepEqual(await m.types(), []);
+  a(debut - 23 * 3_600_000); assert.deepEqual(await m.types(), [['echange', false, r.id]]);
+  a(debut - 3_600_000); assert.deepEqual(await m.types(), [['echange', true, r.id]]);
+  assert.equal((await m.suivre(r.id, { issue: 'accompagne' })).statut, 409, 'pas de décision avant l’échange');
+  a(Date.parse(r.fin) + 1000); assert.deepEqual(await m.types(), [['decision', false, r.id]]);
+  const notee = await m.suivre(r.id, { issue: 'accompagne' });
+  assert.equal(m.lire(notee).issue, 'accompagne'); assert.deepEqual(await m.types(), []);
+  assert.equal((await m.suivre(r.id, { issue: null })).statut, 200); assert.deepEqual(await m.types(), [['decision', false, r.id]], 'on peut revenir sur sa décision');
+});
+
+test('à traiter : une réservation déplacée redevient nouvelle', async () => {
+  const m = await tableau(), [un, , , deux] = m.creneauxDe('ilyas');
+  const r = await m.reserver(un!); m.etat.maintenant = new Date(Date.parse(un!.debut) - 30 * 3_600_000);
+  await m.suivre(r.id, { vue: true }); assert.deepEqual(await m.types(), []);
+  await m.stockage.reporter(r.id, m.creneauxDe('ilyas').find((c) => Date.parse(c.debut) - Date.parse(un!.debut) > 5 * 86_400_000)!.id);
+  assert.deepEqual(await m.types(), [['nouvelle', false, r.id]]); assert.ok(deux);
+});
+
+test('à traiter : adresse qui ne reçoit plus, conflit d’agenda : urgents, en tête, une seule ligne par personne', async () => {
+  const m = await tableau(), [a] = m.creneauxDe('sarah'), [b] = m.creneauxDe('ilyas');
+  const nouvelle = await m.reserver(m.creneauxDe('sarah')[1]!, 'x@exemple.fr'), muette = await m.reserver(a!, 'muette@exemple.fr'), conflit = await m.reserver(b!, 'y@exemple.fr');
+  await m.stockage.marquerAdresseInjoignable(muette.empreinteEmail, 'rebond', LUNDI.toISOString());
+  await m.stockage.supprimerRegle('R-ILYAS');
+  assert.deepEqual(await m.types(), [['conflit', true, conflit.id], ['injoignable', true, muette.id], ['nouvelle', false, nouvelle.id]]);
+  for (const [id, corps] of [[conflit.id, { garde: true, vue: true }], [muette.id, { joint: true, vue: true }], [nouvelle.id, { vue: true }]] as const) assert.equal((await m.suivre(id, corps)).statut, 200);
+  assert.ok(!(await m.types()).some((t) => t[1]), 'réglées');
+});
+
+test('à traiter : plus aucune place dans les sept jours', async () => {
+  const m = await tableau();
+  for (const c of m.stockage.creneaux.values()) if (Date.parse(c.debut) < LUNDI.getTime() + 8 * 86_400_000) c.statut = 'ferme';
+  const r = m.lire(await m.envoyer('GET', '/v1/admin/a-traiter'));
+  assert.deepEqual(r.choses.map((c: any) => c.type), ['agenda']); assert.ok(r.prochainLibre > '2026-11-24');
+});
+
+test('à traiter : annulée, ou finie depuis plus d’un mois, elle n’apparaît plus ; une valeur inconnue est refusée', async () => {
+  const m = await tableau(), r = await m.reserver(m.creneauxDe('sarah')[0]!), autre = await m.reserver(m.creneauxDe('sarah')[1]!, 'b@exemple.fr');
+  await m.stockage.annuler(r.id);
+  for (const corps of [{}, { issue: 'super' }, { vue: false }]) assert.equal((await m.suivre(autre.id, corps)).statut, 422);
+  assert.equal((await m.suivre('0'.repeat(26), { vue: true })).statut, 404);
+  m.etat.maintenant = new Date(Date.parse(r.fin) + 1000);
+  assert.equal((await m.suivre(r.id, { issue: 'absent' })).statut, 409);
+  m.etat.maintenant = new Date(Date.parse(autre.fin) + 31 * 86_400_000);
+  assert.ok(!(await m.types()).some((t) => t[0] === 'decision'));
 });

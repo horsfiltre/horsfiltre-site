@@ -1,5 +1,5 @@
 import { h, champ } from '../dom.js';
-import { aujourdhuiParis, ajouterJours, libelleJour, heureParis, instantParis } from '../paris.js';
+import { aujourdhuiParis, ajouterJours, libelleJour, heureTexte, instantParis } from '../paris.js';
 
 const STATUTS = { libre: 'Libre', ferme: 'Fermé', reserve: 'Réservé', passe: 'Passé' };
 
@@ -14,7 +14,7 @@ export async function monter(el, ctx) {
     liste.replaceChildren(h('p', { class: 'discret' }, 'Chargement…'));
     try {
       const creneaux = await ctx.api.get('/v1/admin/creneaux', { du: du.value, au: au.value });
-      if (!creneaux.length) { liste.replaceChildren(h('p', { class: 'discret' }, 'Aucun créneau sur cette période. Ajoutez une règle dans « Disponibilités ».')); return; }
+      if (!creneaux.length) { liste.replaceChildren(h('p', { class: 'discret' }, 'Aucun créneau sur cette période. Ajoutez une règle dans « Habitudes ».')); return; }
       const parJour = Map.groupBy(creneaux, (c) => libelleJour(c.debut));
       liste.replaceChildren(...[...parJour].flatMap(([jour, lignes]) => [h('h3', {}, jour), ...lignes.map(ligne)]));
     } catch (e) { ctx.signaler(e); liste.replaceChildren(); }
@@ -25,10 +25,10 @@ export async function monter(el, ctx) {
     if (c.statut === 'libre') action = h('button', { type: 'button', class: 'secondaire', onclick: () => changer(c, 'ferme') }, 'Fermer');
     else if (c.statut === 'ferme') action = h('button', { type: 'button', class: 'secondaire', onclick: () => changer(c, 'libre') }, 'Rouvrir');
     return h('div', { class: 'carte' }, h('div', { class: 'ligne' },
-      h('span', { class: 'titre' }, `${heureParis(c.debut)} – ${heureParis(c.fin)}`), h('span', {}, prenomDe(c.accompagnantId)),
+      h('span', { class: 'titre' }, `${heureTexte(c.debut)} à ${heureTexte(c.fin)}`), h('span', {}, prenomDe(c.accompagnantId)),
       h('span', { class: `badge ${c.statut}` }, STATUTS[c.statut] ?? c.statut),
       c.origine === 'ponctuel' ? h('span', { class: 'discret' }, 'ajouté à la main') : null,
-      c.statut === 'reserve' ? h('span', { class: 'discret' }, "voir « Réservations » pour l'annuler") : null,
+      c.statut === 'reserve' ? h('span', { class: 'discret' }, "voir « Échanges » pour l'annuler") : null,
       action));
   }
 
@@ -53,7 +53,7 @@ export async function monter(el, ctx) {
         } catch (e) { ctx.signaler(e); }
       } }, 'Ajouter')));
 
-  el.append(h('h2', {}, 'Créneaux'),
+  el.append(h('h2', { class: 'grand' }, 'Les heures ouvertes.'),
     h('div', { class: 'outils' }, champ('Du', du), champ('Au', au), h('button', { type: 'button', onclick: charger }, 'Afficher')),
     liste, h('h3', {}, 'Créneau ponctuel'), ajout);
   await charger();

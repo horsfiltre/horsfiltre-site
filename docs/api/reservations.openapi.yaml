@@ -395,6 +395,78 @@ paths:
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
 
+  /v1/admin/a-traiter:
+    get:
+      tags: [Administration]
+      operationId: listerATraiter
+      summary: Ce que l'équipe doit faire maintenant, du plus urgent au moins urgent (ADR-0014)
+      security: [{ cognitoAdministration: [] }]
+      responses:
+        '200':
+          description: Liste vide si rien n'est à faire.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [genereLe, prochainLibre, choses]
+                properties:
+                  genereLe: { type: string, format: date-time }
+                  prochainLibre: { type: [string, 'null'], format: date-time }
+                  choses:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, urgent, reservation, accompagnant]
+                      properties:
+                        type: { type: string, enum: [echange, conflit, injoignable, decision, agenda, nouvelle] }
+                        urgent: { type: boolean }
+                        reservation: { oneOf: [{ $ref: '#/components/schemas/ReservationAdministration' }, { type: 'null' }] }
+                        accompagnant: { oneOf: [{ $ref: '#/components/schemas/Accompagnant' }, { type: 'null' }] }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+
+  /v1/admin/reservations/{id}/suivi:
+    post:
+      tags: [Administration]
+      operationId: suivreReservation
+      summary: Noter ce que l'équipe a vu ou décidé
+      description: >-
+        `vue`, `joint` et `garde` valent pour l'horaire actuel. `issue` n'est acceptée qu'une fois l'échange commencé ;
+        `null` efface la décision. Aucun message ne part.
+      security: [{ cognitoAdministration: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vue: { type: boolean, enum: [true] }
+                joint: { type: boolean, enum: [true] }
+                garde: { type: boolean, enum: [true] }
+                issue: { type: [string, 'null'], enum: [accompagne, sans_suite, absent, null] }
+      responses:
+        '200':
+          description: Réservation à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReservationAdministration' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409':
+          description: L'échange n'a pas encore eu lieu (`echange_a_venir`), ou il est annulé.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '422':
+          description: Valeur inconnue.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+
   /v1/admin/conflits:
     get:
       tags: [Administration]
@@ -828,6 +900,7 @@ components:
         recherche: { type: string, enum: [alternance, stage, cdi, cdd, freelance, orientation] }
         motivation: { type: [string, 'null'] }
         creeLe: { type: string, format: date-time }
+        issue: { type: [string, 'null'], enum: [accompagne, sans_suite, absent, null], description: Ce que l'équipe a décidé après l'échange. }
 
     Probleme:
       type: object

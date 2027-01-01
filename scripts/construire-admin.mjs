@@ -38,7 +38,7 @@ try {
 rmSync(sortie, { recursive: true, force: true });
 mkdirSync(sortie, { recursive: true });
 for (const f of ['index.html', 'styles.css']) cpSync(join(source, f), join(sortie, f));
-cpSync(join(source, 'js'), join(sortie, 'js'), { recursive: true });
+for (const d of ['js', 'fonts', 'objets']) if (existsSync(join(source, d))) cpSync(join(source, d), join(sortie, d), { recursive: true });
 writeFileSync(join(sortie, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
 writeFileSync(join(sortie, '_headers'), remplacerPolitique(readFileSync(join(source, '_headers'), 'utf8'), config));
 

@@ -16,7 +16,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import type { Absence, Accompagnant, Creneau, Regle, Reservation, Stockage, StatutCreneau } from '../../shared/src/index.mts';
+import type { Absence, Accompagnant, Creneau, Issue, Regle, Reservation, Stockage, StatutCreneau, Suivi } from '../../shared/src/index.mts';
 import { ErreurMetier } from '../../shared/src/index.mts';
 
 /**
@@ -104,6 +104,10 @@ function elementVersReservation(e: Element): Reservation {
     motivation: (e.motivation as string | null | undefined) ?? null,
     fuseau: e.fuseau as string,
     creeLe: e.creeLe as string,
+    vuPour: (e.vuPour as string | undefined) ?? null,
+    jointPour: (e.jointPour as string | undefined) ?? null,
+    gardePour: (e.gardePour as string | undefined) ?? null,
+    issue: (e.issue as Issue | null | undefined) ?? null,
   };
 }
 
@@ -545,6 +549,22 @@ export class StockageDynamoDB implements Stockage {
       } while (suite);
     }
     return resultat.sort((a, b) => a.debut.localeCompare(b.debut) || a.id.localeCompare(b.id));
+  }
+
+  async noterSuivi(reservationId: string, suivi: Suivi): Promise<Reservation> {
+    const champs = (['vuPour', 'jointPour', 'gardePour', 'issue'] as const).filter((c) => suivi[c] !== undefined);
+    if (!champs.length) { const r = await this.lireReservation(reservationId); if (!r) throw new ErreurMetier('reservation_introuvable'); return r; }
+    try {
+      const r = await this.#doc.send(new UpdateCommand({
+        TableName: this.#table, Key: cleReservation(reservationId),
+        UpdateExpression: `SET ${champs.map((c) => `${c} = :${c}`).join(', ')}`, ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: Object.fromEntries(champs.map((c) => [`:${c}`, suivi[c]])), ReturnValues: 'ALL_NEW',
+      }));
+      return elementVersReservation(r.Attributes!);
+    } catch (e) {
+      if (nomErreur(e) === 'ConditionalCheckFailedException') throw new ErreurMetier('reservation_introuvable');
+      throw e;
+    }
   }
 
   async marquerRappelEnvoye(reservationId: string, debut: string, type: 'veille' | 'heure'): Promise<boolean> {
