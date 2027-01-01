@@ -38,7 +38,7 @@ try {
 rmSync(sortie, { recursive: true, force: true });
 mkdirSync(sortie, { recursive: true });
 for (const f of ['index.html', 'styles.css', 'conversation.css', 'sw.js', 'manifeste.webmanifest', 'icone-512.png', 'apple-touch-icon.png', 'favicon.ico', 'favicon.svg']) cpSync(join(source, f), join(sortie, f));
-for (const d of ['js', 'fonts', 'objets']) if (existsSync(join(source, d))) cpSync(join(source, d), join(sortie, d), { recursive: true });
+for (const d of ['js', 'fonts', 'objets', 'mondes']) if (existsSync(join(source, d))) cpSync(join(source, d), join(sortie, d), { recursive: true });
 writeFileSync(join(sortie, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
 writeFileSync(join(sortie, '_headers'), remplacerPolitique(readFileSync(join(source, '_headers'), 'utf8'), config));
 

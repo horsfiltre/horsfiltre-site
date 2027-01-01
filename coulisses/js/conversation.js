@@ -8,7 +8,20 @@ const RELIRE_MS = 3000, RELIRE_CALME_MS = 12_000, CALME_APRES_MS = 120_000, ECRI
 const TOP = '😂 ❤️ 😭 🔥 🤣 🙏 😍 🥰 👍 😊 ✨ 💀 🫶 😅 🥹 🎉 👏 💪 😘 🤔 🫠 😎 🙌 💯 😁 🥲 👀 😮‍💨 🤯 🤝 😏 🥳 🫡 🤞 😴 🙄 😱 🤡 🚀 ✅'.split(' ');
 const ARGOT = { mdr: '😂 🤣 💀 😹', ptdr: '🤣 💀 😂', lol: '😂 😆 🤣', haha: '😂 🤣 😆', stress: '😰 😬 🫠 😮‍💨', peur: '😱 😰 😨 🫣', merci: '🙏 🥰 ❤️ 🫶', bravo: '👏 🎉 🥳 🔥', félicitations: '🎉 🥳 👏 🍾', oui: '✅ 👍 🙌 😁', non: '❌ 🙅 😒 👎', café: '☕ 🥐 😴', entretien: '👔 💼 🤞 😬', cv: '📄 ✍️ 🔥', fatigué: '😴 🥱 😮‍💨', signé: '🖊️ 🎉 🥳 🚀', courage: '💪 🔥 🙏', cool: '😎 🔥 🤙', bonjour: '👋 😊 ☀️', salut: '👋 😄 🤙' };
 const RAYONS = { 0: ['😀', 'Visages'], 1: ['👋', 'Gestes et gens'], 3: ['🐻', 'Animaux et nature'], 4: ['🍕', 'À manger'], 5: ['✈️', 'Voyages'], 6: ['⚽', 'Activités'], 7: ['💡', 'Objets'], 8: ['❤️', 'Symboles'], 9: ['🏁', 'Drapeaux'] };
-const AMBIANCES = ['Nuit', 'Couchant', 'Lagon', 'Bonbon', 'Forêt', 'Orage', 'Désert'];
+// Des mondes, pas des papiers peints : un seul sujet, une vraie lumière, et des bulles accordées. Images : /mondes/, rendues par
+// nous (voir docs/mondes.md). Chaque monde : le nom, les deux couleurs de vos bulles, celle des bulles de l'autre, et celle du fond.
+// Un test vérifie que le blanc se lit sur chacune.
+export const MONDES = {
+  meduse: ['Abysses', '#8a3bb4', '#5b3bb8', '#241a3a', '#03010f'],
+  cheval: ['Élan', '#8a4d9c', '#4750b4', '#1f2040', '#04040f'],
+  lune: ['Pas à pas', '#4a66b0', '#33477f', '#1c2233', '#03040b'],
+  chat: ['Complice', '#a83a9a', '#4a3ad0', '#221a44', '#04020f'],
+  lion: ['Courage', '#8a5c12', '#6b4510', '#26221a', '#010303'],
+  terre: ['Horizon', '#1a6cb0', '#12508a', '#16222f', '#010104'],
+  place: ['Votre place', '#16765a', '#0d5a48', '#14241f', '#010504'],
+  ruban: ['Ruban', '#b03a8c', '#3a58c8', '#20203a', '#02010c'],
+  carre: ['Hors cadre', '#2a6fc0', '#1f5c94', '#182030', '#010206'],
+};
 const REACTIONS = ['❤️', '😂', '😭', '🔥', '👍', '🙏'];
 
 // ------------------------------------------------------------------------------------------ les mots, sans toucher à la page
@@ -246,10 +259,13 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   }
 
   // --- l'ambiance : sur cet appareil seulement
+  const decor = h('div', { class: 'cv-monde', 'aria-hidden': 'true' });
+  el.prepend(decor);
   function vetir() {
-    const a = memoire.lire('ambiance') ?? 0, p = a === 'photo' ? memoire.lire('photo') : null;
-    el.classList.toggle('fond2', Boolean(p) || a > 0);
-    for (let i = 1; i < AMBIANCES.length; i++) el.classList.toggle(`amb${i}`, a === i);
+    const a = memoire.lire('ambiance'), m = Object.hasOwn(MONDES, a) ? MONDES[a] : null, p = a === 'photo' ? memoire.lire('photo') : null;
+    el.classList.toggle('monde', Boolean(m)); el.classList.toggle('fond2', Boolean(p)); el.classList.toggle('clair', clair && !m);
+    ['--moi', '--lui', '--fond'].forEach((v, i) => { if (m) el.style.setProperty(v, i ? m[i + 2] : `linear-gradient(135deg, ${m[1]}, ${m[2]})`); else el.style.removeProperty(v); });
+    decor.style.backgroundImage = m ? `url("/mondes/${a}.webp")` : '';
     el.style.backgroundImage = p ? `url("${p}")` : '';
   }
   async function maPhoto(f) {
@@ -261,11 +277,13 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     } catch { dire('Cette photo ne s’ouvre pas. Essayez-en une autre.'); }
   }
   function ambiances() {
-    const ici = memoire.lire('ambiance') ?? 0; let fermer;
+    const a = memoire.lire('ambiance'), ici = a === 'photo' || Object.hasOwn(MONDES, a) ? a : ''; let fermer;
     const photo = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: (e) => { const f = e.target.files[0]; fermer(); if (f) maPhoto(f); } });
-    fermer = fenetre('L’ambiance', 'cv-menu bas-m', tete.querySelector('.cv-rond'), h('div', { class: 'cv-amb' }, h('h2', {}, 'L’ambiance'), h('p', {}, 'Sur cet appareil, pour vous seul.'), h('div', {},
-      AMBIANCES.map((n, i) => h('button', { type: 'button', 'aria-pressed': String(ici === i), onclick: () => { memoire.ecrire('ambiance', i); memoire.oublier('photo'); vetir(); fermer(); } }, h('i', { class: `amb${i}` }), i || !clair ? n : 'Clair')),
-      h('button', { type: 'button', 'aria-pressed': String(ici === 'photo'), onclick: () => photo.click() }, h('i', {}, trait('photo')), 'Ma photo')), photo));
+    const choix = (id, nom, vue, geste) => h('button', { type: 'button', 'aria-pressed': String(ici === id), onclick: geste }, vue, nom);
+    const prendre = (id) => () => { memoire.ecrire('ambiance', id); memoire.oublier('photo'); vetir(); vibrer(10); fermer(); if (id && !calme()) decor.animate([{ opacity: 0, transform: 'scale(1.06)' }, { opacity: 1, transform: 'none' }], { duration: 900, easing: 'cubic-bezier(.16,1,.3,1)' }); };
+    fermer = fenetre('Choisissez votre monde', 'cv-menu bas-m', tete.querySelector('.cv-rond'), h('div', { class: 'cv-amb' }, h('h2', {}, 'Choisissez votre monde.'), h('p', {}, `${autre} garde le sien.`), h('div', {},
+      Object.entries(MONDES).map(([id, [nom]]) => choix(id, nom, h('img', { src: `/mondes/${id}-petit.webp`, alt: '', width: '240', height: '427', loading: 'lazy', decoding: 'async' }), prendre(id))),
+      choix('', clair ? 'Clair' : 'Noir', h('i', { class: 'uni' }), prendre('')), choix('photo', 'Votre photo', h('i', {}, trait('photo')), () => photo.click())), photo));
   }
 
   // --- les emojis

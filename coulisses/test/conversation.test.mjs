@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
-import { chercherEmojis, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
+import { MONDES, chercherEmojis, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
 import { EMOJIS } from '../js/emojis.js';
 
 const lire = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -26,4 +26,11 @@ test('ce qui attend le réseau se range après, et disparaît une fois arrivé',
 test('les jours et les heures sont ceux de Paris', () => {
   const n = new Date('2027-01-01T23:30:00Z');
   assert.equal(heureDe('2027-01-01T22:05:00Z'), '23\u00a0h\u00a005'); assert.equal(jourDe('2027-01-01T23:10:00Z', n), 'Aujourd’hui'); assert.equal(jourDe('2027-01-01T22:10:00Z', n), 'Hier'); assert.match(jourDe('2026-12-01T12:00:00Z', n), /^Mardi 1er décembre$/);
+});
+test('mondes : le blanc se lit sur chaque bulle, les images sont là des deux côtés, et restent légères', () => {
+  const lum = (x) => { const [r, v, b] = [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16) / 255).map((c) => (c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * v + .0722 * b; };
+  for (const [id, [nom, ...couleurs]] of Object.entries(MONDES)) {
+    for (const c of couleurs) assert.ok(1.05 / (lum(c) + .05) >= 4.5, `${nom} ${c}`);
+    for (const [f, max] of [[`${id}.webp`, 130_000], [`${id}-petit.webp`, 16_000]]) { const u = (d) => new URL(`../../${d}/mondes/${f}`, import.meta.url); assert.ok(statSync(u('coulisses')).size < max, `${f} ${statSync(u('coulisses')).size}`); assert.ok(readFileSync(u('coulisses')).equals(readFileSync(u('admin')))); }
+  }
 });
