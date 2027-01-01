@@ -18,6 +18,4 @@ async function choisir(n){t=n;document.documentElement.dataset.t=n;document.quer
 document.querySelectorAll('.teintes button').forEach(b=>b.onclick=()=>choisir(b.dataset.t));rej.onclick=()=>jouer();
 choisir('bleu');
 new IntersectionObserver(e=>{tel.style.visibility=e[0].isIntersecting?'':'hidden'},{rootMargin:'100px'}).observe($('section'));
-const F=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'});
-$('#cr').innerHTML=[[2,'18 h 30'],[4,'12 h 30'],[5,'10 h']].map(([j,h])=>{const d=new Date();d.setDate(d.getDate()+j);const s=F.format(d).replace(/ 1 /,' 1er ');return `<a href="/reserver/"><span>${s[0].toUpperCase()+s.slice(1)}</span><b>${h}</b></a>`}).join('');
 }

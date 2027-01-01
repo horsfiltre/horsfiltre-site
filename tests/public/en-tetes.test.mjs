@@ -39,6 +39,12 @@ test('politique de /reserver/* : aucune API en dehors de celles du projet', () =
   assert.deepEqual(etrangeres, []);
 });
 
+test('politique générale : l’accueil lit les vraies heures libres, auprès des API du projet et d’aucune autre', () => {
+  const connect = directive(politique('/*'), 'connect-src');
+  for (const a of [PRODUCTION.api, PREPROD.api]) assert.ok(connect.includes(a), a);
+  assert.deepEqual(connect.filter((o) => !["'self'", PRODUCTION.api, PREPROD.api, 'https://cloudflareinsights.com', ...MESURE].includes(o)), []);
+});
+
 test('mesure d’audience : chaque page peut joindre PostHog en Europe, et aucun script ne vient de chez eux', () => {
   for (const motif of ['/*', '/reserver/*']) {
     for (const m of MESURE) assert.ok(directive(politique(motif), 'connect-src').includes(m), `${motif} ${m}`);
