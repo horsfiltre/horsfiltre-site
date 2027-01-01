@@ -20,5 +20,6 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0014 | L'administration s'ouvre sur ce qu'il faut traiter | 1er janvier 2027 | Proposée |
 | 0015 | Piloter : où l'on perd du monde, et une seule chose à faire | 1er janvier 2027 | Acceptée |
 | 0016 | Montrer de vraies heures sur l'accueil | 1er janvier 2027 | Acceptée |
+| 0017 | Relecture complète du 1er janvier 2027 | 1er janvier 2027 | Acceptée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.

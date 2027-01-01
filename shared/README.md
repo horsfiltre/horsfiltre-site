@@ -15,7 +15,7 @@ L'API (Lambda), l'administration et la page de réservation s'appuient sur ce do
 | Fuseau de l'agenda | Europe/Paris, heure d'été comprise | |
 | Validité du lien d'annulation | jusqu'à 24 h après le début du créneau | |
 | Réservations actives par adresse e-mail | 1 | **[À VALIDER]** : évite qu'une personne accapare les créneaux |
-| Prix | 50 € puis 15 % du premier salaire brut mensuel, plafonné à 350 € au total | Prix |
+| Prix | 50 €, puis 15 % du premier salaire brut mensuel, 350 € au plus : 400 € au maximum | Prix |
 
 Les créneaux se génèrent à partir de règles par accompagnant (« le mardi de 18 h à 21 h »), moins les absences. Leur identifiant se déduit de l'accompagnant et de l'heure : régénérer deux fois le même créneau ne crée jamais de doublon, et ne touche jamais à un créneau déjà réservé ou fermé.
 

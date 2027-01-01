@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { PREPROD, PRODUCTION } from '../../public/assets/js/config.js';
 
 const MESURE = ['https://eu.i.posthog.com', 'https://eu-assets.i.posthog.com']; // PostHog, hébergé à Francfort (ADR-0012)
@@ -43,6 +43,20 @@ test('politique générale : l’accueil lit les vraies heures libres, auprès d
   const connect = directive(politique('/*'), 'connect-src');
   for (const a of [PRODUCTION.api, PREPROD.api]) assert.ok(connect.includes(a), a);
   assert.deepEqual(connect.filter((o) => !["'self'", PRODUCTION.api, PREPROD.api, 'https://cloudflareinsights.com', ...MESURE].includes(o)), []);
+});
+
+test('politique générale : aucun script intégré n’est permis, et aucune page n’en contient', () => {
+  for (const motif of ['/*', '/reserver/*']) assert.doesNotMatch(directive(politique(motif), 'script-src').join(' '), /unsafe|\*|data:|blob:/, motif);
+  for (const f of readdirSync('public', { recursive: true }).map(String).filter((x) => x.endsWith('.html'))) {
+    const page = readFileSync(`public/${f}`, 'utf8');
+    for (const [balise] of page.matchAll(/<script\b[^>]*>/gi)) assert.match(balise, /\ssrc="\//, `${f} : ${balise}`);
+    assert.doesNotMatch(page, /\son[a-z]+="|href="javascript:/i, f);
+  }
+});
+
+test('HTTPS imposé : au moins une semaine, et jamais « preload » avant un an', () => {
+  const hsts = bloc('/*').find((l) => l.startsWith('Strict-Transport-Security:')), age = Number(hsts.match(/max-age=(\d+)/)[1]);
+  assert.ok(age >= 604_800); if (age < 31_536_000) assert.doesNotMatch(hsts, /preload/);
 });
 
 test('mesure d’audience : chaque page peut joindre PostHog en Europe, et aucun script ne vient de chez eux', () => {
