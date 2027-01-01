@@ -341,6 +341,11 @@ export function definirContrat(fabrique: Fabrique): void {
     assert.equal(await stockage.adresseInjoignable(a), true);
   });
 
+  test(`[${nom}] suivi : noter quelque chose sur une réservation inconnue est refusé, et ne crée rien`, async () => {
+    const stockage = await creer();
+    await assert.rejects(stockage.noterSuivi(nouvelIdentifiant(), { issue: 'absent' }), { code: 'reservation_introuvable' });
+  });
+
   test(`[${nom}] quota : dix demandes simultanées pour trois places, trois passent`, async () => {
     const stockage = await creer();
     const cle = `essai-${nouvelIdentifiant()}`, jour = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);

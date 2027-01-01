@@ -1,14 +1,17 @@
 import { creerSession } from './connexion.js';
 import { creerClient, ErreurApi, messageErreur } from './api.js';
-import { h, lienCourriel } from './dom.js';
-import { libelleJour, heureParis } from './paris.js';
+import { h } from './dom.js';
+import { libelleJour } from './paris.js';
 
 const SECTIONS = {
+  'a-traiter': () => import('./vues/a-traiter.js'),
   reservations: () => import('./vues/reservations.js'),
   creneaux: () => import('./vues/creneaux.js'),
   disponibilites: () => import('./vues/disponibilites.js'),
   equipe: () => import('./vues/equipe.js'),
 };
+/** Les trois onglets, et les pages que chacun contient. */
+const ONGLETS = { 'a-traiter': ['a-traiter'], reservations: ['reservations'], creneaux: ['creneaux', 'disponibilites', 'equipe'] };
 const $ = (id) => document.getElementById(id);
 
 async function demarrer() {
@@ -34,20 +37,33 @@ async function demarrer() {
     return;
   }
 
+  $('jour').textContent = libelleJour(new Date());
   $('session').textContent = revendications.courriel ?? 'Administrateur';
   $('deconnexion').hidden = false;
   $('deconnexion').addEventListener('click', () => session.deconnecter());
   $('nav').hidden = false;
 
   const api = creerClient({ base: config.api, jeton: () => session.jeton(), rafraichir: () => session.rafraichir() });
-  let accompagnantsEnMemoire;
+  let accompagnantsEnMemoire, effacement;
 
   const dialogue = $('dialogue');
   const ctx = {
     api, config,
     accompagnants: () => (accompagnantsEnMemoire ??= api.get('/v1/admin/accompagnants')),
     oublierAccompagnants: () => { accompagnantsEnMemoire = undefined; },
-    annoncer(message) { $('erreurs').replaceChildren(); $('annonces').textContent = message; },
+    /** `suite` : un bouton à côté du message, pour revenir en arrière. */
+    annoncer(message, suite) {
+      $('erreurs').replaceChildren();
+      $('annonces').replaceChildren(message, ...(suite ? [' ', h('button', { type: 'button', class: 'lien', onclick: async () => { $('annonces').replaceChildren(); try { await suite.action(); } catch (e) { ctx.signaler(e); } } }, suite.libelle)] : []));
+      clearTimeout(effacement);
+      effacement = setTimeout(() => $('annonces').replaceChildren(), 8000);
+    },
+    /** Le nombre de choses à traiter, visible depuis tous les écrans. */
+    compter(n, urgent) {
+      const puce = $('compte');
+      puce.hidden = !n; puce.textContent = n; puce.classList.toggle('urgent', urgent);
+      $('onglet-a-traiter').setAttribute('aria-label', n ? `À traiter, ${n}` : 'À traiter');
+    },
     signaler(e) {
       $('annonces').replaceChildren();
       if (e instanceof ErreurApi && e.statut === 401) { session.reconnecter(); return; }
@@ -62,48 +78,39 @@ async function demarrer() {
     },
     async actualiserConflits() {
       try {
-        const reservations = await api.get('/v1/admin/conflits');
-        $('conflits').replaceChildren(...(reservations.length ? [bandeauConflits(reservations, ctx)] : []));
+        const { choses } = await api.get('/v1/admin/a-traiter');
+        ctx.compter(choses.length, choses.some((c) => c.urgent));
       } catch (e) { ctx.signaler(e); }
     },
   };
 
-  let sectionCourante;
+  let sectionCourante, quitter;
   async function afficher() {
-    const nom = Object.hasOwn(SECTIONS, location.hash.slice(1)) ? location.hash.slice(1) : 'reservations';
-    for (const lien of $('nav').querySelectorAll('a')) {
-      if (lien.getAttribute('href') === `#${nom}`) lien.setAttribute('aria-current', 'page');
-      else lien.removeAttribute('aria-current');
-    }
+    const nom = Object.hasOwn(SECTIONS, location.hash.slice(1)) ? location.hash.slice(1) : 'a-traiter';
+    const onglet = Object.keys(ONGLETS).findIndex((o) => ONGLETS[o].includes(nom));
+    $('nav').style.setProperty('--i', onglet);
+    $('sous-nav').hidden = Object.values(ONGLETS)[onglet].length < 2;
+    for (const [i, lien] of [...$('nav').querySelectorAll('a')].entries()) { if (i === onglet) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }
+    for (const lien of $('sous-nav').querySelectorAll('a')) { if (lien.getAttribute('href') === `#${nom}`) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }
     ctx.effacerMessages();
     sectionCourante = nom;
     const contenu = $('contenu');
+    quitter?.(); quitter = undefined;
+    contenu.className = nom;
     contenu.replaceChildren(h('p', { class: 'discret' }, 'Chargement…'));
+    scrollTo(0, 0);
     try {
       const module = await SECTIONS[nom]();
       if (sectionCourante !== nom) return;
       contenu.replaceChildren();
-      await module.monter(contenu, ctx);
+      const fin = await module.monter(contenu, ctx);
+      if (typeof fin === 'function') { if (sectionCourante === nom) quitter = fin; else fin(); }
     } catch (e) { ctx.signaler(e); }
     contenu.focus({ preventScroll: true });
   }
   addEventListener('hashchange', afficher);
-  ctx.actualiserConflits();
   await afficher();
-}
-
-function bandeauConflits(reservations, ctx) {
-  const n = reservations.length;
-  return h('div', { class: 'bandeau', role: 'region', 'aria-label': 'Réservations à traiter' },
-    h('p', {}, `${n} réservation${n > 1 ? 's ne correspondent' : ' ne correspond'} plus aux disponibilités : un rendez-vous pris reste pris, c'est à l'équipe de décider.`),
-    h('button', { type: 'button', class: 'secondaire', onclick: () => {
-      const fermer = ctx.dialogue('Réservations à traiter',
-        h('ul', { class: 'simple' }, reservations.map((r) => h('li', {},
-          h('div', { class: 'titre' }, `${libelleJour(r.debut)} · ${heureParis(r.debut)}`),
-          h('div', {}, `${r.prenom} · `, lienCourriel(r.email), r.whatsapp ? ` · ${r.whatsapp}` : ''),
-        ))),
-        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondaire', onclick: () => { fermer(); location.hash = '#reservations'; } }, 'Voir les réservations'), h('button', { type: 'button', onclick: () => fermer() }, 'Fermer')));
-    } }, 'Voir lesquelles'));
+  if (sectionCourante !== 'a-traiter') ctx.actualiserConflits();
 }
 
 demarrer().catch(() => { $('contenu').replaceChildren(h('p', {}, "L'application n'a pas pu démarrer. Rechargez la page.")); });

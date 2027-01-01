@@ -77,14 +77,14 @@ export async function monter(el, ctx) {
         ctx.annoncer('Absence ajoutée : les créneaux libres de cette période sont retirés.');
         if (reponse.reservationsConcernees.length) {
           const fermer = ctx.dialogue(`${reponse.reservationsConcernees.length} rendez-vous déjà pris pendant cette absence`,
-            h('p', {}, "Ils restent réservés : contactez les personnes pour reporter ou annuler (onglet « Réservations »)."),
+            h('p', {}, "Ils restent réservés : contactez les personnes pour reporter ou annuler (onglet « Échanges »)."),
             h('ul', { class: 'simple' }, reponse.reservationsConcernees.map((r) => h('li', {}, h('div', { class: 'titre' }, `${libelleJour(r.debut)} · ${heureParis(r.debut)}`), h('div', {}, `${r.prenom} · `, lienCourriel(r.email), r.whatsapp ? ` · ${r.whatsapp}` : '')))),
             h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => fermer() }, 'Compris')));
         }
       } catch (e) { ctx.signaler(e); }
     } }, 'Ajouter l\'absence'));
 
-  el.append(h('h2', {}, 'Disponibilités'),
+  el.append(h('h2', { class: 'grand' }, 'Vos habitudes.'),
     h('h3', {}, 'Règles hebdomadaires'), regles, h('h3', {}, 'Ajouter une règle'), formRegle,
     h('h3', {}, 'Absences'), absences, h('h3', {}, 'Ajouter une absence'), formAbsence);
   await Promise.all([chargerRegles(), chargerAbsences()]);

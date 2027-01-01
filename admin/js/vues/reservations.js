@@ -1,12 +1,14 @@
 import { h, champ, lienCourriel } from '../dom.js';
-import { aujourdhuiParis, ajouterJours, libelleJour, heureParis } from '../paris.js';
+import { aujourdhuiParis, ajouterJours, libelleJour, heureTexte } from '../paris.js';
+import { demanderAnnulation } from '../annulation.js';
+import { ISSUES, RECHERCHES } from '../mots.js';
 
 const STATUTS = { confirmee: 'Confirmée', annulee: 'Annulée', passee: 'Passée' };
 
 export async function monter(el, ctx) {
   const accompagnants = await ctx.accompagnants();
   const prenomDe = (id) => accompagnants.find((a) => a.id === id)?.prenom ?? id;
-  const du = h('input', { type: 'date', value: aujourdhuiParis() });
+  const du = h('input', { type: 'date', value: ajouterJours(aujourdhuiParis(), -7) });
   const au = h('input', { type: 'date', value: ajouterJours(aujourdhuiParis(), 21) });
   const liste = h('div');
 
@@ -22,39 +24,19 @@ export async function monter(el, ctx) {
   function carte(r) {
     return h('article', { class: `carte ${r.statut}` },
       h('div', { class: 'ligne' },
-        h('span', { class: 'titre' }, `${libelleJour(r.debut)} · ${heureParis(r.debut)}`),
+        h('span', { class: 'titre' }, `${libelleJour(r.debut)} · ${heureTexte(r.debut)}`),
         h('span', { class: `badge ${r.statut}` }, STATUTS[r.statut] ?? r.statut),
+        r.issue ? h('span', { class: `badge ${r.issue}` }, ISSUES[r.issue]) : null,
         h('span', { class: 'discret' }, `avec ${prenomDe(r.accompagnantId)}`)),
       h('div', { class: 'ligne' },
         h('span', { class: 'titre' }, r.prenom), lienCourriel(r.email), r.whatsapp ? h('span', {}, r.whatsapp) : null,
         h('span', { class: 'discret' }, r.canal === 'whatsapp' ? 'Échange par WhatsApp' : 'Échange en visio')),
-      h('div', { class: 'discret' }, `Recherche : ${r.recherche}`),
+      h('div', { class: 'discret' }, `Cherche : ${(RECHERCHES[r.recherche] ?? r.recherche).toLocaleLowerCase('fr').replace(/cd[id]/, (x) => x.toUpperCase())}`),
       r.motivation ? h('p', { class: 'motivation' }, r.motivation) : null,
-      r.statut === 'confirmee' ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'danger', onclick: () => annuler(r) }, 'Annuler cet échange…')) : null);
+      r.statut === 'confirmee' ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'danger', onclick: () => demanderAnnulation(r, ctx, () => Promise.all([charger(), ctx.actualiserConflits()])) }, 'Annuler cet échange…')) : null);
   }
 
-  function annuler(r) {
-    const message = h('textarea', { required: true, maxlength: '1000' });
-    const bouton = h('button', { type: 'button', class: 'danger' }, "Annuler l'échange");
-    const fermer = ctx.dialogue(`Annuler l'échange de ${r.prenom} ?`,
-      h('p', {}, `${libelleJour(r.debut)} à ${heureParis(r.debut)}. Le créneau sera libéré aussitôt.`),
-      ctx.config.emailsActifs ? h('p', { class: 'discret' }, 'Ce message sera envoyé à la personne.')
-        : h('p', { class: 'bandeau info' }, "L'envoi par e-mail n'est pas encore actif : écrivez à la personne vous-même, avec les coordonnées de la fiche. Le message ci-dessous est conservé avec l'annulation."),
-      champ('Message pour la personne', message, { large: true }),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondaire', onclick: () => fermer() }, 'Retour'), bouton));
-    bouton.addEventListener('click', async () => {
-      if (!message.value.trim()) { message.focus(); return; }
-      bouton.disabled = true;
-      try {
-        await ctx.api.post(`/v1/admin/reservations/${r.id}/annulation`, { message: message.value });
-        fermer();
-        await Promise.all([charger(), ctx.actualiserConflits()]);
-        ctx.annoncer(`L'échange de ${r.prenom} est annulé, le créneau est libre.`);
-      } catch (e) { bouton.disabled = false; fermer(); ctx.signaler(e); }
-    });
-  }
-
-  el.append(h('h2', {}, 'Réservations'),
+  el.append(h('h2', { class: 'grand' }, 'Les échanges.'),
     h('div', { class: 'outils' }, champ('Du', du), champ('Au', au), h('button', { type: 'button', onclick: charger }, 'Afficher')),
     liste);
   await charger();

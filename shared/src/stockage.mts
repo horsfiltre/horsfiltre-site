@@ -19,7 +19,19 @@ export type Reservation = {
   motivation: string | null;
   fuseau: string;
   creeLe: string;
+  /** L'horaire pour lequel l'équipe a pris connaissance de la réservation : après un report, elle redevient nouvelle. */
+  vuPour?: string | null;
+  /** L'équipe l'a jointe autrement que par e-mail, pour cet horaire. */
+  jointPour?: string | null;
+  /** L'équipe garde ce rendez-vous malgré un changement de disponibilités, pour cet horaire. */
+  gardePour?: string | null;
+  /** Ce que l'équipe a décidé après l'échange. */
+  issue?: Issue | null;
 };
+
+export type Suivi = { vuPour?: string; jointPour?: string; gardePour?: string; issue?: Issue | null };
+export const ISSUES = ['accompagne', 'sans_suite', 'absent'] as const;
+export type Issue = (typeof ISSUES)[number];
 
 /** Un associé qui accompagne. Seuls les accompagnants actifs ont des créneaux. */
 export type Accompagnant = { id: string; prenom: string; lienVisio: string; actif: boolean };
@@ -86,6 +98,9 @@ export interface Stockage {
    * Rend `absent` si le créneau n'existe pas, `reserve` s'il porte une réservation.
    */
   supprimerCreneau(id: string): Promise<'supprime' | 'absent' | 'reserve'>;
+
+  /** Note ce que l'équipe a vu ou décidé, sans toucher au reste de la réservation. */
+  noterSuivi(reservationId: string, suivi: Suivi): Promise<Reservation>;
 
   /** Réservations (confirmées et annulées) dont le début est compris entre deux instants ISO, inclus. */
   listerReservations(depuis: string, jusqua: string): Promise<Reservation[]>;
@@ -235,6 +250,13 @@ export class StockageMemoire implements Stockage {
 
   async listerReservations(depuis: string, jusqua: string): Promise<Reservation[]> {
     return [...this.reservations.values()].filter((r) => r.debut >= depuis && r.debut <= jusqua).map((r) => ({ ...r })).sort((a, b) => a.debut.localeCompare(b.debut) || a.id.localeCompare(b.id));
+  }
+
+  async noterSuivi(reservationId: string, suivi: Suivi): Promise<Reservation> {
+    const r = this.reservations.get(reservationId);
+    if (!r) throw new ErreurMetier('reservation_introuvable');
+    Object.assign(r, suivi);
+    return { ...r };
   }
 
   async marquerRappelEnvoye(reservationId: string, debut: string, type: 'veille' | 'heure'): Promise<boolean> {
