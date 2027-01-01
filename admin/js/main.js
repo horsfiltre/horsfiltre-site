@@ -14,6 +14,8 @@ const SECTIONS = {
 };
 /** Les onglets, et les pages que chacun contient. « Candidats » n'apparaît que si Les Coulisses sont ouvertes sur ce serveur. */
 const ONGLETS = { 'a-traiter': ['a-traiter'], candidats: ['candidats'], agenda: ['reservations', 'creneaux', 'disponibilites', 'equipe'], pilotage: ['pilotage'] };
+import { ETAPES_IPHONE, activerAlertes, couperAlertes, entretenirAlertes, etatAlertes, suivreAlertes } from './alertes.js';
+
 const $ = (id) => document.getElementById(id);
 
 async function demarrer() {
@@ -42,7 +44,7 @@ async function demarrer() {
   $('jour').textContent = libelleJour(new Date());
   $('session').textContent = revendications.courriel ?? 'Administrateur';
   $('deconnexion').hidden = false;
-  $('deconnexion').addEventListener('click', () => session.deconnecter());
+  $('deconnexion').addEventListener('click', async () => { await couperAlertes((endpoint) => api.post('/v1/admin/alertes/retrait', { endpoint })).catch(() => {}); session.deconnecter(); });
   $('nav').hidden = false;
 
   const api = creerClient({ base: config.api, jeton: () => session.jeton(), rafraichir: () => session.rafraichir() });
@@ -73,6 +75,17 @@ async function demarrer() {
       if (e instanceof ErreurApi && e.statut === 401) { session.reconnecter(); return; }
       $('erreurs').textContent = e instanceof ErreurApi && e.statut === 403 ? "Votre compte n'est pas autorisé à faire cela." : messageErreur(e);
     },
+    /** Les alertes sur cet appareil : un bouton quand elles manquent, rien quand tout va bien. */
+    boutonAlertes() {
+      const etat = etatAlertes(); if (['oui', 'absent'].includes(etat)) return null;
+      if (etat === 'refuse') return h('p', { class: 'discret alertes-b' }, 'Les alertes sont bloquées pour cette page. Rouvrez-les dans les réglages de votre appareil.');
+      const b = h('button', { type: 'button', class: 'lien alertes-b', onclick: async () => {
+        if (etat === 'installer') { const fermer = ctx.dialogue('Les alertes sur votre iPhone', h('ol', { class: 'etapes-a' }, ETAPES_IPHONE('Hors Filtre').map(([t, x]) => h('li', {}, h('b', {}, t), h('span', {}, x)))), h('button', { type: 'button', class: 'principal', onclick: () => fermer() }, 'Compris')); return; }
+        b.disabled = true;
+        try { const r = await activerAlertes(alertes); if (r === 'oui') { b.remove(); ctx.annoncer('C’est prêt. Une alerte d’essai arrive.'); } else b.replaceWith(ctx.boutonAlertes() ?? ''); } catch (e) { ctx.signaler(e); b.disabled = false; }
+      } }, 'Recevoir les alertes ici');
+      return b;
+    },
     effacerMessages() { $('annonces').replaceChildren(); $('erreurs').replaceChildren(); },
     /** Ouvre la boîte de dialogue avec le contenu donné ; rend une fonction qui la ferme. */
     dialogue(titre, ...contenu) {
@@ -87,6 +100,10 @@ async function demarrer() {
       } catch (e) { ctx.signaler(e); }
     },
   };
+
+  const alertes = { cle: async () => (await api.get('/v1/admin/alertes')).cle, ranger: (appareil) => api.post('/v1/admin/alertes', { appareil }) };
+  entretenirAlertes(alertes).catch(() => {}); // pas encore ouvertes ici, ou pas de réseau : rien ne change
+  suivreAlertes((url) => { const a = url.slice(1) || '#a-traiter'; if (location.hash === a) afficher(); else location.hash = a; });
 
   let sectionCourante, quitter;
   function placer() { const visibles = [...$('nav').querySelectorAll('a:not([hidden])')]; $('nav').style.setProperty('--i', Math.max(0, visibles.findIndex((a) => a.hasAttribute('aria-current')))); }

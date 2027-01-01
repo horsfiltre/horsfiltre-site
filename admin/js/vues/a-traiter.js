@@ -21,7 +21,7 @@ export async function monter(el, ctx) {
   const calmeEl = h('div', { class: 'repos', 'aria-hidden': 'true', hidden: true }, h('canvas'));
   const autres = h('button', { type: 'button', class: 'lien autres', hidden: true, onclick: () => { tout = true; afficher(); } });
   const fiche = h('dialog', { class: 'fiche', 'aria-labelledby': 'fiche-titre' });
-  el.append(h('div', { class: 'gauche' }, titre, tableau, autres, calmeEl), fiche);
+  el.append(h('div', { class: 'gauche' }, titre, ctx.boutonAlertes(), tableau, autres, calmeEl), fiche);
 
   let tout = false, choses = [], prochainLibre = null, ouverte = '', occupe = false;
   const lignes = [];

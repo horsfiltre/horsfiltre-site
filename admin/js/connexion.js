@@ -64,7 +64,7 @@ export function creerSession({ config, lieu = location, historique = history, st
   async function demarrerConnexion() {
     const verificateur = creerVerificateur();
     const etat = creerEtat();
-    stockage.setItem('pkce', JSON.stringify({ verificateur, etat }));
+    stockage.setItem('pkce', JSON.stringify({ verificateur, etat, page: /^#[\w/-]{1,120}$/.test(lieu.hash ?? '') ? lieu.hash : '' }));
     lieu.assign(urlAutorisation({ cognito: config.cognito, clientId: config.clientId, retour, etat, defi: await defiDepuis(verificateur) }));
   }
 
@@ -75,7 +75,7 @@ export function creerSession({ config, lieu = location, historique = history, st
       if (p.has('code') || p.has('error')) {
         const memoire = JSON.parse(stockage.getItem('pkce') ?? 'null');
         stockage.removeItem('pkce'); // à usage unique
-        historique.replaceState({}, '', '/'); // le code et l'état ne restent pas dans l'adresse, ni dans l'historique
+        historique.replaceState({}, '', `/${memoire?.page ?? ''}`); // le code et l'état ne restent pas dans l'adresse, ni dans l'historique
         if (!memoire) throw new Error('connexion_interrompue');
         const retourCognito = lireRetour(recherche, memoire.etat);
         if (!retourCognito.ok) throw new Error(retourCognito.raison);

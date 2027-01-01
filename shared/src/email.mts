@@ -139,26 +139,30 @@ function echapperIcs(texte: string): string {
 }
 const dateIcsUtc = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 
+export type Evenement = { id: string; debut: string; fin: string; titre: string; lieu: string; description: string };
 /** Un fichier .ics minimal (une occurrence), avec repliement des lignes à 75 octets comme l'exige la norme. */
-export function fichierIcs(r: Reservation, accompagnant: ContenuAccompagnant, genereLe: Date, options: { methode?: 'PUBLISH' | 'CANCEL'; sequence?: number } = {}): string {
+export function evenementIcs(e: Evenement, genereLe: Date, options: { methode?: 'PUBLISH' | 'CANCEL'; sequence?: number } = {}): string {
   const methode = options.methode ?? 'PUBLISH';
-  const lieu = r.canal === 'whatsapp' ? `WhatsApp ${r.whatsapp}` : accompagnant.lienVisio;
   const lignes = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hors Filtre//Reservation//FR', 'CALSCALE:GREGORIAN', `METHOD:${methode}`,
     'BEGIN:VEVENT',
-    `UID:${r.id}@horsfiltre.fr`,
+    `UID:${e.id}@horsfiltre.fr`,
     `SEQUENCE:${options.sequence ?? 0}`,
     'ORGANIZER;CN=Hors Filtre:mailto:contact@horsfiltre.fr',
     `DTSTAMP:${dateIcsUtc(genereLe.toISOString())}`,
-    `DTSTART:${dateIcsUtc(r.debut)}`,
-    `DTEND:${dateIcsUtc(r.fin)}`,
-    `SUMMARY:${echapperIcs(`Échange Hors Filtre avec ${accompagnant.prenom}`)}`,
-    `LOCATION:${echapperIcs(lieu)}`,
-    `DESCRIPTION:${echapperIcs(`Échange gratuit de 30 minutes avec ${accompagnant.prenom}, ${accompagnant.lienVisio}`)}`,
+    `DTSTART:${dateIcsUtc(e.debut)}`,
+    `DTEND:${dateIcsUtc(e.fin)}`,
+    `SUMMARY:${echapperIcs(e.titre)}`,
+    `LOCATION:${echapperIcs(e.lieu)}`,
+    `DESCRIPTION:${echapperIcs(e.description)}`,
     `STATUS:${methode === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'}`, 'END:VEVENT', 'END:VCALENDAR',
   ];
   return lignes.flatMap(replier).join('\r\n') + '\r\n';
 }
+export const fichierIcs = (r: Reservation, accompagnant: ContenuAccompagnant, genereLe: Date, options: { methode?: 'PUBLISH' | 'CANCEL'; sequence?: number } = {}): string => evenementIcs({
+  id: r.id, debut: r.debut, fin: r.fin, titre: `Échange Hors Filtre avec ${accompagnant.prenom}`, lieu: r.canal === 'whatsapp' ? `WhatsApp ${r.whatsapp}` : accompagnant.lienVisio,
+  description: `Échange gratuit de 30 minutes avec ${accompagnant.prenom}, ${accompagnant.lienVisio}`,
+}, genereLe, options);
 
 /** Replie une ligne ICS à 75 octets UTF-8 (RFC 5545 §3.1), sans jamais couper un caractère multi-octets en deux. */
 function replier(ligne: string): string[] {

@@ -4,11 +4,12 @@ import { h } from './dom.js';
 import { drap, ENCRE } from './etoffe.js';
 import { calme, memoire, vibrer } from './gestes.js';
 import { choisir } from './registre.js';
+import { ETAPES_IPHONE, activerAlertes, etatAlertes } from './alertes.js';
 
 const DELAI_MS = 15_000, AFFICHES = 5;
 const delai = (p, ms) => { let t; return Promise.race([p, new Promise((_, non) => { t = setTimeout(() => non(new Error('trop_long')), ms); })]).finally(() => clearTimeout(t)); };
 
-export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sortir, signaler = () => {} }) {
+export function creerNoyau({ scene, api, moi, modules, sortir, alertes, deconnecter = sortir, signaler = () => {} }) {
   const tous = choisir(modules, moi.modules, (id) => signaler(id, 'contrat')), vues = new Map(), donnees = new Map(), echecs = new Set(), gardes = new Map(tous.map((m) => [m.id, memoire(`lu:${m.id}`)]));
   const toujours = tous.find((m) => m.place === 'toujours'), coin = tous.find((m) => m.place === 'coin');
   const pile = [];
@@ -91,8 +92,19 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
   const permanent = toujours && h('button', { type: 'button', class: 'appel', onclick: () => { const m = toujours; geste(m, () => { if (!vues.get(m.id) || !donnees.has(m.id)) throw new Error('pas_pret'); return vues.get(m.id).ouvrir(contextes.get(m.id), donnees.get(m.id)); })(); } }, h('i', { 'aria-hidden': 'true' }), toujours.titre);
   const redessiner = () => { if (!vivant) return; if (pile.length) enAttente = true; else dessiner(); };
 
+  // Être prévenu sur ce téléphone. Proposé une fois sur la scène ; « Plus tard » le laisse en bas de page.
+  const choixAlertes = memoire('alertes');
+  const aProposer = () => alertes && ['installer', 'demander'].includes(etatAlertes());
+  function prevenir() {
+    const zone = h('div', { class: 'grandT' }), non = h('button', { type: 'button', class: 'lien', onclick: () => { choixAlertes.ecrire('plus-tard', Date.now()); enAttente = true; fermer(); } }, 'Plus tard');
+    const t = (x) => h('h1', { tabindex: '-1' }, x);
+    if (etatAlertes() === 'installer') zone.append(t('Sur votre écran d’accueil.'), h('ol', { class: 'etapesA' }, ETAPES_IPHONE('Les Coulisses').map(([a, b]) => h('li', {}, h('b', {}, a), h('span', {}, b)))), non);
+    else { const oui = h('button', { type: 'button', class: 'plein', onclick: async () => { oui.disabled = true; try { const r = await activerAlertes(alertes); enAttente = true; fermer(); dire(r === 'oui' ? 'C’est prêt.' : 'Pas de souci. Vous recevrez des e-mails.'); } catch { oui.disabled = false; dire('Ça n’a pas marché. Réessayez dans un instant.'); } } }, 'Me prévenir'); zone.append(t('Soyez prévenu.'), h('p', {}, 'Un patch prêt, une heure à choisir, un entretien qui approche. Rien d’autre.'), oui, non); }
+    ouvrir('Être prévenu', [drap(ENCRE, 'Les Coulisses', 'fond vif'), zone]);
+  }
   function dessiner() {
     const unes = tous.flatMap((m) => essayer(m, 'affiches', []).map((a) => ({ ...a, geste: geste(m, a.geste) }))).sort((a, b) => a.rang - b.rang).slice(0, AFFICHES);
+    if (aProposer() && !choixAlertes.lire('plus-tard') && unes.length < AFFICHES) unes.push({ haut: 'Les Coulisses', titre: 'Soyez prévenu.', texte: 'Un patch prêt, une heure à choisir : votre téléphone vous le dit.', bouton: 'Me prévenir', etoffe: ENCRE, nom: 'Les Coulisses', geste: prevenir });
     if (!unes.length) unes.push({ haut: 'Les Coulisses', titre: `${moi.prenom}, vous y êtes.`, texte: `${moi.accompagnant} prépare votre première étape. Elle arrivera ici.`, etoffe: 0, nom: 'Les Coulisses' });
     const garde = scene.querySelector('.affiches')?.scrollLeft ?? 0, haut = scrollY;
     const points = h('div', { class: 'points', 'aria-hidden': 'true', hidden: unes.length < 2 }, unes.map(() => h('i')));
@@ -106,7 +118,7 @@ export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sor
     });
     const nouveaux = coin ? essayer(coin, 'signal', 0) : 0;
     const rond = coin && donnees.has(coin.id) ? h('button', { type: 'button', class: `rond${nouveaux ? ' neuf' : ''}`, 'aria-label': `${coin.titre}${nouveaux ? `, ${nouveaux} nouveau${nouveaux > 1 ? 'x' : ''}` : ''}`, onclick: () => geste(coin, () => vues.get(coin.id).ouvrir(contextes.get(coin.id), donnees.get(coin.id)))() }, [...(moi.accompagnant || '·')][0].toLocaleUpperCase('fr')) : null;
-    scene.replaceChildren(h('h1', { class: 'invisible' }, `Les Coulisses de ${moi.prenom}`), rond ?? '', affiches, points, ...etages.filter(Boolean), h('footer', { class: 'fin' }, h('button', { type: 'button', onclick: deconnecter }, 'Se déconnecter de cet appareil')));
+    scene.replaceChildren(h('h1', { class: 'invisible' }, `Les Coulisses de ${moi.prenom}`), rond ?? '', affiches, points, ...etages.filter(Boolean), h('footer', { class: 'fin' }, aProposer() ? h('button', { type: 'button', onclick: prevenir }, 'Être prévenu sur ce téléphone') : null, h('button', { type: 'button', onclick: deconnecter }, 'Se déconnecter de cet appareil')));
     affiches.scrollLeft = garde; scrollTo(0, haut); suivre();
   }
 

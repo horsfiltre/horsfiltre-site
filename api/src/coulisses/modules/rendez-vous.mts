@@ -1,10 +1,11 @@
 // Les rendez-vous de suivi : un point, une répétition, quelqu'un du métier. Le candidat choisit une heure ouverte, ou demande.
 // Trois chemins : il réserve (`fixe`) ; il demande, l'équipe propose des heures (`demande` puis `propose`), il choisit ; il annule.
-import { nouvelIdentifiant } from '../../../../shared/src/index.mts';
+import { evenementIcs, nouvelIdentifiant } from '../../../../shared/src/index.mts';
 import type { Heure } from '../agenda.mts';
-import type { ContexteModule, ModuleServeur, Tache } from '../noyau.mts';
+import type { ContexteModule, ModuleServeur, Nouvelle, Tache } from '../noyau.mts';
 import type { Candidature } from './candidatures.mts';
 import type { Entretien } from './entretiens.mts';
+import { quandDit } from '../mots.mts';
 import { introuvable, lienSur, ligne, objet, refuser, texteLong, version } from './outils.mts';
 
 /** `places` : deux heures de suite pour tout ce qui se répète. `pour` : la candidature est-elle nécessaire ? */
@@ -145,6 +146,22 @@ export const rendezVous: ModuleServeur = {
     'PUT /annuler': (c) => annuler(c, true),
     /** Vu pour CETTE heure : déplacé, il redevient nouveau. Noté à part, pour ne pas gêner le candidat qui le change au même moment. */
     'PUT /vu': async (c) => { const o = objet(c.corps()), { valeur: r } = await lire(c, o.id); const v = await c.rayon.lire(`v-${r.id}`); if (r.debut) await c.rayon.ecrire(`v-${r.id}`, r.debut, v?.version ?? 0); return {}; },
+  },
+  async nouvelles(c) {
+    const t = c.maintenant.getTime(), { rendezvous: l } = await vue(c, false);
+    return l.flatMap((r) => {
+      const nom = [r.nom, r.entreprise].filter(Boolean).join(', '), un = (cle: string, texte: string, plus: Partial<Nouvelle> = {}): Nouvelle => ({ cle: `${cle}:${r.id}`, titre: nom, texte, ...plus }), recent = (iso: string) => t - Date.parse(iso) < 2 * JOUR;
+      const agenda = (methode: 'PUBLISH' | 'CANCEL') => ({ methode, contenu: evenementIcs({ id: r.id, debut: r.debut!, fin: r.fin!, titre: `${nom}. Hors Filtre`, lieu: r.lien ?? '', description: `Avec ${r.prenom}. ${r.lien ?? ''}` }, c.maintenant, { methode, sequence: Math.floor(Date.parse(r.bougeLe) / 1000) }) });
+      if (r.etat === 'propose') return [un(`propose-${r.propose[0]}`, r.avec ? `${r.avec.prenom} est libre pour vous. Choisissez une heure.` : `${c.accompagnant} vous propose des heures.`)];
+      if (r.etat === 'sans_personne') return [un('personne', `Personne n’est libre. ${c.accompagnant} peut répéter avec vous.`)];
+      if (r.etat === 'annule') return r.debut && Date.parse(r.debut) > t && recent(r.bougeLe) ? [un(`annule-${r.debut}`, `Annulé. ${quandDit(r.debut, c.maintenant)}.`, { calendrier: agenda('CANCEL'), ...(r.mot ? { detail: `« ${r.mot} »` } : {}) })] : [];
+      if (r.etat !== 'fixe') return [];
+      if (r.fini) return r.bilan && recent(r.bilan.le) ? [un('bilan', `${c.accompagnant} vous a écrit ce qu’on retient.`)] : [];
+      const dans = Date.parse(r.debut!) - t, quand = quandDit(r.debut!, c.maintenant);
+      return [un(`fixe-${r.debut}`, `${quand}.`, { calendrier: agenda('PUBLISH'), detail: `Avec ${r.prenom}, ${r.minutes === 60 ? 'une heure' : `${r.minutes} minutes`}. Le lien de la visio est dans Les Coulisses.` }),
+        // Pris la veille pour le lendemain : il vient de l'apprendre, on ne le répète pas.
+        ...(dans <= 65 * 60_000 ? [un(`heure-${r.debut}`, `${r.prenom} vous attend bientôt. ${quand}.`, { urgent: true })] : dans <= JOUR && Date.parse(r.debut!) - Date.parse(r.bougeLe) > JOUR ? [un(`veille-${r.debut}`, `${quand}, avec ${r.prenom}.`)] : [])];
+    });
   },
   async aFaire(c) {
     const t = c.maintenant.getTime(), l = (await tous(c)).map((f) => f.valeur); if (!l.length) return [];

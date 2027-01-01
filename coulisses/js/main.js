@@ -2,6 +2,7 @@ import { h } from './dom.js';
 import { creerApi } from './api.js';
 import { creerRideau, ouvrirPorte } from './porte.js';
 import { creerNoyau } from './noyau.js';
+import { couperAlertes, entretenirAlertes, suivreAlertes } from './alertes.js';
 import { memoire, toutOublier } from './gestes.js';
 import { MODULES } from '../modules/index.js';
 
@@ -13,7 +14,8 @@ async function demarrer() {
   const { api: base } = await (await fetch('/config.json')).json(), api = creerApi(base);
   let noyau;
   const sortir = () => { noyau?.arreter(); noyau = undefined; toutOublier(); scene.replaceChildren(); entrer(); }; // rien de personnel ne reste sur un appareil qui n'a plus accès
-  const deconnecter = async () => { try { await api('POST', '/sortie', {}); } catch { /* la porte se ferme quand même ici */ } sortir(); };
+  const alertes = { cle: async () => (await api('GET', '/alertes')).cle, ranger: (appareil) => api('POST', '/alertes', { appareil }) };
+  const deconnecter = async () => { await couperAlertes((endpoint) => api('POST', '/alertes/retrait', { endpoint })).catch(() => {}); try { await api('POST', '/sortie', {}); } catch { /* la porte se ferme quand même ici */ } sortir(); };
   async function entrer(rideau) {
     let moi;
     try { moi = await api('GET', '/moi'); souvenir.ecrire('moi', moi); } catch (e) {
@@ -21,13 +23,15 @@ async function demarrer() {
       moi = souvenir.lire('moi'); // sans réseau, on garde la dernière visite
       if (!moi) throw e;
     }
-    noyau = creerNoyau({ scene, api, moi, modules: MODULES, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
+    noyau = creerNoyau({ scene, api, moi, modules: MODULES, alertes, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
     await noyau.demarrer();
+    entretenirAlertes(alertes).catch(() => {});
     if (rideau) { await rideau.ouvrir(scene); scene.querySelector('h2')?.focus({ preventScroll: true }); }
   }
   // Revenir sur la page après une heure : on relit, sans rien déranger.
   let parti = 0;
   document.addEventListener('visibilitychange', () => { if (document.hidden) parti = Date.now(); else if (noyau && parti && Date.now() - parti > 60_000) noyau.reprendre().catch(() => {}); });
+  suivreAlertes(() => noyau?.reprendre().catch(() => {}));
   await entrer();
   garder().catch(() => {});
 }

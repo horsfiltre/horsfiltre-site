@@ -52,6 +52,7 @@ async function lireImpression({ rayon, corps }: ContexteModule) {
 const PLUS_TARD_MS = 2 * 3_600_000, ENTRETIEN_PROCHE_MS = 3 * 86_400_000;
 /** « Plus tard » ne vaut que pour la chose remise : si le candidat se retrouve bloqué entre-temps, l'offre revient aussitôt. */
 type Remise = { quoi: string; jusqua: string };
+const RELANCE_MS = 7 * 86_400_000;
 /** Une chose au plus par offre : la plus pressée. Réglée, la suivante prend sa place. */
 async function taches(c: ContexteModule): Promise<(Tache & { jusqua: string | null })[]> {
   const [{ candidatures: l }, cvs, aides, rdv, remises] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-'), c.autre('cv').lister<Aide>('a-'), c.autre('entretiens').lister<Entretien>('e-'), c.rayon.lister<Remise>('s-')]);
@@ -71,6 +72,14 @@ async function taches(c: ContexteModule): Promise<(Tache & { jusqua: string | nu
 export const candidatures: ModuleServeur = {
   id: 'candidatures', etat: 'ouvert', lit: ['cv', 'entretiens'],
   aFaire: async (c) => (await taches(c)).filter((t) => !t.jusqua).map(({ jusqua: _j, ...t }) => t),
+  async nouvelles(c) {
+    const [{ candidatures: l }, cvs] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-')]), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur]));
+    return l.filter((x) => !['refusee', 'signee'].includes(x.etape)).flatMap((x) => {
+      const p = cv.get(x.id)?.proposee, un = (cle: string, texte: string) => ({ cle: `${cle}:${x.id}`, titre: x.entreprise, texte });
+      return [p ? un(`cv-${p.empreinte}`, `${c.accompagnant} a repris votre CV. Voyez ce qui change.`) : null, x.etape === 'prete' && !p ? un('feu', 'Feu vert. Votre candidature peut partir.') : null, x.documents.patch ? un('patch', 'Votre patch est prêt.') : null,
+        x.etape === 'envoyee' && x.documents.message && c.maintenant.getTime() - Date.parse(x.bougeLe) >= RELANCE_MS ? un('relance', 'Pas de réponse depuis sept jours. Votre relance est écrite.') : null].filter((y) => y !== null);
+    });
+  },
   routes: {
     'GET ': tout,
     'POST ': ajouter,

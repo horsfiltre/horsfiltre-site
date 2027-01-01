@@ -25,6 +25,8 @@ import { LambdaClient } from '@aws-sdk/client-lambda';
 import { fabriqueLambda } from './coulisses/fabrique.mts';
 import { creerInvitation } from './coulisses/invitation.mts';
 import { portierCognito } from './coulisses/portier.mts';
+import { creerPoussee, vapidDe } from './coulisses/pousser.mts';
+import { passage } from './coulisses/alertes.mts';
 
 // ------------------------------------------------------------------------------------------------ événement et réponse
 
@@ -186,7 +188,8 @@ export type Injections = {
 };
 
 /** Construit le gestionnaire : lit les secrets, branche le stockage et la vérification Turnstile. */
-export async function creerApplication(config: Configuration, injections: Injections = {}): Promise<(req: Requete) => Promise<Reponse>> {
+export const creerApplication = async (config: Configuration, injections: Injections = {}): Promise<(req: Requete) => Promise<Reponse>> => creerGestionnaire(await creerDependances(config, injections));
+export async function creerDependances(config: Configuration, injections: Injections = {}): Promise<DependancesHttp> {
   const ssm = injections.ssm ?? (new SSMClient({}) as unknown as ClientParametres);
   const secrets = await lireSecrets(ssm, config);
   const stockage = injections.stockage ?? new StockageDynamoDB(creerClientDocument({}), config.nomTable);
@@ -205,11 +208,13 @@ export async function creerApplication(config: Configuration, injections: Inject
   const journal = injections.journal ?? ((e: Record<string, unknown>) => console.log(JSON.stringify(e)));
   const envoyer = config.courriel && (injections.envoyeur ?? creerEnvoyeurSes(new SESv2Client({}), { expediteur: config.courriel.expediteur, ensemble: config.courriel.ensemble, maintenant }));
   // Sans e-mail, pas d'invitation possible : les Coulisses restent fermées plutôt qu'à moitié ouvertes.
+  const vapid = vapidDe(secrets.jeton, `mailto:${config.courriel?.expediteur ?? 'contact@horsfiltre.fr'}`);
   const coulisses = config.coulisses && envoyer && {
     magasin: new MagasinDynamoDB(creerClientDocument({}), config.nomTable),
     portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
     urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
     inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
+    alertes: { pousser: creerPoussee(vapid, injections.fetchImpl), clePublique: vapid.publique, envoyer, equipe: config.courriel!.copieInterne, urlAdministration: config.originesAdministration[0]! },
     // Un seul essai, et une attente bornée : mieux vaut dire « réessayez » que laisser quelqu'un devant un rideau fermé.
     ...(config.coulisses.moteur ? { fabrique: fabriqueLambda(new LambdaClient({ maxAttempts: 2 }), config.coulisses.moteur) } : {}),
   };
@@ -220,7 +225,7 @@ export async function creerApplication(config: Configuration, injections: Inject
       })
     : undefined;
 
-  return creerGestionnaire({
+  return {
     ...(notifications ?? {}),
     stockage,
     maintenant,
@@ -232,7 +237,7 @@ export async function creerApplication(config: Configuration, injections: Inject
     journal,
     ...(coulisses ? { coulisses, originesCoulisses: [config.coulisses!.url] } : {}),
     ...(injections.observation ?? {}),
-  });
+  };
 }
 
 // ------------------------------------------------------------------------------------------------ gestionnaire Lambda
@@ -303,6 +308,9 @@ export const handlerRappels = tache<unknown, unknown>(async () => {
     return rappels;
   };
 });
+
+/** Toutes les 5 minutes : les alertes des Coulisses qui dépendent de l'heure, et leurs e-mails de secours. */
+export const handlerAlertes = tache<unknown, unknown>(async () => { const deps = await creerDependances(lireConfiguration(process.env)); return () => passage(deps); });
 
 /** À chaque retour de SES (rebond, plainte), par EventBridge. */
 export const handlerRetours = tache<unknown, number>(async () => {

@@ -4,6 +4,7 @@ import { Candidats, Sessions, type Candidat } from './candidats.mts';
 import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
 import { aFaire, executer, trierTaches, PRIORITES, type DependancesCoulisses, type Tache } from './noyau.mts';
 import { MODULES } from './modules/index.mts';
+import { abonner, etatAlertes, oublierAppareils, retirer } from './alertes.mts';
 
 const vue = (c: Candidat) => c;
 const auditer = (c: Contexte, action: string, cible: string) => c.deps.journal?.({ niveau: 'info', evenement: 'admin_action', action, acteur: c.req.identite?.sub, cible });
@@ -34,6 +35,9 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
   }),
+  route('GET', 'alertes', 'admin_alertes', async (_c, d) => etatAlertes(d)),
+  route('POST', 'alertes', 'admin_alertes_appareil', (c, d) => abonner(c, d, null)),
+  route('POST', 'alertes/retrait', 'admin_alertes_retrait', (c, d) => retirer(c, d, null)),
   route('GET', `candidats/${ID}/a-faire`, 'admin_a_faire', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, f.valeur.etat === 'suspendu' ? [] : await aFaire(c, d, f.valeur)) : introuvable(); }),
   route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
     const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
@@ -64,6 +68,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     if (geste === 'suspension') {
       const apres = await candidats.modifier(id, { etat: 'suspendu' }); // le verrou d'abord, les appareils ensuite
       await new Sessions(d.magasin).fermerToutes(id);
+      await oublierAppareils(d, id);
       await d.portier.suspendre(f.valeur.email);
       auditer(c, 'acces_suspendu', id);
       return json(200, vue(apres!));

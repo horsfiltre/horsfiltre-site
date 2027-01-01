@@ -55,6 +55,8 @@ export function politiqueSecurite(config) {
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src 'self' ${config.api} ${config.cognito}`,
+    "manifest-src 'self'",
+    "worker-src 'self'",
     "form-action 'none'",
     "base-uri 'none'",
     "object-src 'none'",

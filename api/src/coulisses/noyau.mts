@@ -12,6 +12,7 @@ import { ErreurVersion, rayon, rayonCommun, type Magasin, type Rayon } from './m
 import type { Fabrication, Fabrique } from './fabrique.mts';
 import type { Portier } from './portier.mts';
 import { agendaDe, type Agenda } from './agenda.mts';
+import { abonner, apresGeste, etatAlertes, retirer, type Alertes } from './alertes.mts';
 import { MODULES } from './modules/index.mts';
 import { dateParis } from '../../../shared/src/index.mts';
 import { lireJson, json, origineAutorisee, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
@@ -37,7 +38,14 @@ export type ModuleServeur = {
   equipe?: RoutesModule;
   /** Ce qui attend l'équipe dans ce dossier. L'administration rassemble et trie, chaque module répond pour lui. */
   aFaire?: (c: ContexteModule) => Promise<Tache[]>;
+  /** Ce qui attend le candidat, en ce moment. Le module décrit, il n'envoie rien : les alertes voient ce qui est nouveau. */
+  nouvelles?: (c: ContexteModule) => Promise<Nouvelle[]>;
 };
+/**
+ * `cle` : la même tant que c'est la même chose. Le texte s'affiche sur un téléphone verrouillé : une entreprise et un prénom, jamais plus.
+ * `calendrier` : à écrire aussi par e-mail, avec l'événement à ajouter.
+ */
+export type Nouvelle = { cle: string; titre: string; texte: string; urgent?: boolean; detail?: string; calendrier?: { contenu: string; methode: 'PUBLISH' | 'CANCEL' } };
 /**
  * L'ordre voulu par l'équipe (1er janvier 2027) : débloquer quelqu'un d'abord, puis son CV, puis ce qui suit un envoi, l'entretien ensuite.
  * Ce qui a une heure passe devant : un rendez-vous qui commence, un entretien proche sans aucune heure libre.
@@ -57,6 +65,8 @@ export type DependancesCoulisses = {
   modules?: readonly ModuleServeur[];
   /** Le moteur de CV. Absent : on le dit, et le reste fonctionne. */
   fabrique?: Fabrique;
+  /** Absentes : rien n'est envoyé, tout reste visible à l'écran. */
+  alertes?: Alertes;
 };
 
 /** Un CV se refait beaucoup, un robot bien plus. L'équipe, elle, voit la page se refaire pendant qu'elle tape. */
@@ -109,6 +119,14 @@ export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Can
     try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {}, true)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
   }))).flat());
 
+/** Ce qui attend le candidat. Seulement ce qu'il peut voir. */
+export const nouvelles = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Nouvelle[]> =>
+  (await Promise.all(visibles(d, candidat.id).filter((m) => m.nouvelles).map(async (m) => {
+    try { return await m.nouvelles!(await contexteDe(c, d, candidat, m, {}, false)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
+  }))).flat();
+
+/** Ces écritures-là ne changent rien pour l'autre : une page qui se fait, une lecture, un morceau de fichier. */
+const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression)$|PUT \/(vu|lu|impression\/morceau|consignes|analyse|plus-tard)$)/;
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;
@@ -116,7 +134,9 @@ export async function executer(c: Contexte, d: DependancesCoulisses, candidat: C
   try {
     const corps = /^(GET|DELETE) /.test(cle) ? {} : objet(c, CORPS_MODULE);
     if (estReponse(corps)) return corps;
-    return json(200, await faire(await contexteDe(c, d, candidat, m, corps, equipe)) ?? {});
+    const r = json(200, await faire(await contexteDe(c, d, candidat, m, corps, equipe)) ?? {});
+    if (!SANS_ECHO.test(cle)) await apresGeste(c, d, candidat, equipe);
+    return r;
   } catch (e) {
     if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
     if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');
@@ -182,6 +202,9 @@ export const ROUTES_COULISSES: Route[] = [
     if (jeton) await new Sessions(d.magasin).fermer(jeton);
     return { ...json(200, {}), cookies: [cookieEfface] };
   }),
+  route('GET', /^\/v1\/coulisses\/alertes$/, 'alertes', connecte(async (_c, d) => etatAlertes(d))),
+  route('POST', /^\/v1\/coulisses\/alertes$/, 'alertes_appareil', connecte((c, d, { candidat }) => abonner(c, d, candidat))),
+  route('POST', /^\/v1\/coulisses\/alertes\/retrait$/, 'alertes_retrait', connecte((c, d, { candidat }) => retirer(c, d, candidat))),
   ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, /^\/v1\/coulisses\/m\/([a-z][a-z-]{1,23})(\/[\w/-]{1,80})?$/, 'module', connecte(async (c, d, { candidat }) => {
     const [nom, chemin = ''] = c.parametres, m = visibles(d, candidat.id).find((x) => x.id === nom);
     return executer(c, d, candidat, m, m?.routes, `${methode} ${chemin}`);
