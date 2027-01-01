@@ -29,8 +29,8 @@ async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme
     originesAutorisees: ['https://horsfiltre.fr'], originesAdministration: [ADMIN], originesCoulisses: [COULISSES], journal: (e) => journal.push(e),
     ...(o.ferme ? {} : { coulisses: { magasin, portier, urlCoulisses: COULISSES, inviter: async (c) => { if (o.courriel === false) return false; envoyes.push(c.email); return true; }, ...(o.modules ? { modules: o.modules } : {}), ...(o.fabrique ? { fabrique: o.fabrique } : {}), ...(o.essayeurs ? { essayeurs: o.essayeurs } : {}) } }),
   });
-  const appel = async (methode: string, chemin: string, corps?: unknown, x: { cookie?: string; origine?: string; admin?: boolean; ip?: string } = {}) => {
-    const r = await g({ methode, chemin, requete: {}, entetes: { origin: x.origine ?? (x.admin ? ADMIN : COULISSES), 'content-type': 'application/json' }, corps: corps === undefined ? null : JSON.stringify(corps), cookies: x.cookie ? [x.cookie] : [], ip: x.ip ?? '203.0.113.5', idRequete: 'r', ...(x.admin ? { identite: { sub: 'a', groupes: ['administrateurs'] } } : {}) });
+  const appel = async (methode: string, chemin: string, corps?: unknown, x: { cookie?: string; origine?: string; admin?: boolean; ip?: string; requete?: Record<string, string> } = {}) => {
+    const r = await g({ methode, chemin, requete: x.requete ?? {}, entetes: { origin: x.origine ?? (x.admin ? ADMIN : COULISSES), 'content-type': 'application/json' }, corps: corps === undefined ? null : JSON.stringify(corps), cookies: x.cookie ? [x.cookie] : [], ip: x.ip ?? '203.0.113.5', idRequete: 'r', ...(x.admin ? { identite: { sub: 'a', groupes: ['administrateurs'] } } : {}) });
     return { ...r, json: JSON.parse(r.corps || 'null') as any };
   };
   const ouvrir = async (prenom = 'Lina') => { const id = resa(prenom); await appel('POST', '/v1/admin/candidats', { reservationId: id }, { admin: true }); return id; };
@@ -331,6 +331,48 @@ test('messages : un double envoi n’en fait qu’un, et « nouveau » s’étei
   m.avancer(1000); await m.appel('PUT', `${u}/lu`, {}, { cookie }); r = (await m.appel('GET', u, undefined, { cookie })).json; assert.equal(r.nouveaux, 0);
   await m.appel('POST', u, { texte: 'Merci', envoi: 'abcdefgh2' }, { cookie });
   assert.equal((await m.appel('GET', A, undefined, admin)).json.nouveaux, 1);
+});
+
+test('messages : répondre, réagir, garder, modifier, supprimer ; chacun ses droits', async () => {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m/messages`, u = '/v1/coulisses/m/messages';
+  const moi = (methode: string, c: string, corps?: unknown) => m.appel(methode, u + c, corps, { cookie }), eux = (methode: string, c: string, corps?: unknown) => m.appel(methode, A + c, corps, admin);
+  const { json: a } = await eux('POST', '', { texte: 'Regardez votre CV', envoi: 'abcdefgh1' }); m.avancer(1000);
+  const { json: b } = await moi('POST', '', { texte: 'Merci', envoi: 'abcdefgh2', cite: a.id }); assert.equal(b.cite, a.id);
+  assert.equal((await moi('POST', '', { texte: 'x', envoi: 'abcdefgh3', cite: '2026-01-01T00:00:00.000Z-inconnu00' })).statut, 404);
+  for (const emoji of ['❤️', '😮‍💨', '👍🏽', '🇫🇷', '🫶']) assert.equal((await moi('PUT', '/reaction', { id: a.id, emoji })).statut, 200, emoji);
+  for (const emoji of ['ok', '1', '❤️❤️', '<b>', '', 3, undefined]) assert.equal((await moi('PUT', '/reaction', { id: a.id, emoji })).statut, 422, String(emoji));
+  assert.deepEqual((await eux('PUT', '/reaction', { id: a.id, emoji: '🔥' })).json.reactions, { candidat: '🫶', equipe: '🔥' });
+  assert.deepEqual((await moi('PUT', '/reaction', { id: a.id, emoji: null })).json.reactions, { equipe: '🔥' });
+  // Ce que l'un garde reste pour lui.
+  assert.equal((await moi('PUT', '/garder', { id: a.id, garde: true })).json.garde, true);
+  assert.ok(!JSON.stringify((await eux('GET', '')).json).includes('"garde"'));
+  // On ne touche qu'à ses propres messages.
+  assert.equal((await moi('PUT', '/modifier', { id: a.id, texte: 'Autre chose' })).statut, 403); assert.equal((await eux('PUT', '/supprimer', { id: b.id })).statut, 403);
+  const mod = (await moi('PUT', '/modifier', { id: b.id, texte: 'Merci beaucoup' })).json; assert.equal(mod.texte, 'Merci beaucoup'); assert.ok(mod.modifie);
+  // Supprimé : plus un mot, nulle part, et plus rien à lire pour l'autre.
+  assert.equal((await eux('GET', '')).json.nouveaux, 1);
+  await moi('PUT', '/supprimer', { id: b.id });
+  const vu = (await eux('GET', '')).json; assert.equal(vu.nouveaux, 0); assert.deepEqual(vu.messages.at(-1), { id: b.id, de: 'candidat', le: b.le, texte: '', supprime: true });
+  assert.ok(!JSON.stringify([...m.magasin.tiroirs.values()].map((t) => [...t.values()])).includes('Merci'));
+  assert.equal((await moi('PUT', '/modifier', { id: b.id, texte: 'Revenu' })).statut, 404);
+  const encore = (await moi('POST', '', { texte: 'Merci', envoi: 'abcdefgh2' })).json; assert.equal(encore.supprime, true, 'un renvoi tardif ne ramène pas un message supprimé');
+});
+test('messages : le direct ne relit que si quelque chose a changé, et dit « écrit » et « vu »', async () => {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m/messages`, u = '/v1/coulisses/m/messages';
+  const direct = async (r: number) => (await m.appel('GET', `${u}/direct`, undefined, { cookie, requete: { repere: String(r) } })).json;
+  const { repere } = (await m.appel('GET', u, undefined, { cookie })).json;
+  assert.deepEqual(await direct(repere), { repere, vu: null, ecrit: false });
+  await m.appel('PUT', `${A}/ecrit`, {}, admin); assert.equal((await direct(repere)).ecrit, true); m.avancer(8000); assert.equal((await direct(repere)).ecrit, false);
+  await m.appel('POST', A, { texte: 'Bonjour', envoi: 'abcdefgh1' }, admin);
+  const r = await direct(repere); assert.equal(r.messages.length, 1); assert.notEqual(r.repere, repere); assert.equal((await direct(r.repere)).messages, undefined);
+  await m.appel('PUT', `${A}/lu`, {}, admin); assert.ok((await direct(r.repere)).vu);
+});
+test('messages : coupé entre la trace et le message, le renvoi finit le travail', async () => {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/messages', vrai = m.magasin.ecrire.bind(m.magasin); let coupe = true;
+  m.magasin.ecrire = (async (t: string, cle: string, ...x: [unknown, number, number?]) => { if (coupe && cle.startsWith('messages#m-')) { coupe = false; throw new Error('coupe'); } return vrai(t, cle, ...x); }) as typeof m.magasin.ecrire;
+  assert.equal((await m.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie })).statut, 503); m.avancer(5000);
+  assert.equal((await m.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie })).statut, 200);
+  assert.equal((await m.appel('GET', u, undefined, { cookie })).json.messages.length, 1); assert.ok(id);
 });
 
 test('administration : chaque module dit ce qui attend l’équipe, et un module en panne se tait sans bloquer la liste', async () => {

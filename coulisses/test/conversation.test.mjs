@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { chercherEmojis, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
+import { EMOJIS } from '../js/emojis.js';
+
+const lire = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+test('conversation : l’administration et le téléphone partagent exactement le même écran', () => {
+  for (const f of ['js/conversation.js', 'js/emojis.js', 'conversation.css']) assert.equal(lire(`../${f}`), lire(`../../admin/${f}`), f);
+});
+test('un message fait d’emojis seulement s’affiche en grand', () => {
+  for (const [t, n] of [['😂', 1], ['😮‍💨💪', 2], ['👍🏽', 1], ['🇫🇷', 1], ['❤️ 🔥', 2], ['😂😂😂😂😂', 0], ['ok 😂', 0], ['12', 0], ['', 0]]) assert.equal(seuls(t), n, t);
+});
+test('les emojis se trouvent en français, sans accent, et en argot', () => {
+  assert.equal(chercherEmojis(EMOJIS, 'mdr')[0], '😂'); assert.ok(chercherEmojis(EMOJIS, 'cafe').includes('☕️') || chercherEmojis(EMOJIS, 'café').includes('☕')); assert.deepEqual(chercherEmojis(EMOJIS, 'zzzzqq'), []);
+  assert.ok(suggestions('Je suis trop stressé').length); assert.deepEqual(suggestions('ok'), []);
+});
+test('un lien se touche seulement s’il est en https, et la ponctuation reste dehors', () => {
+  assert.deepEqual(morceaux('Voir https://exemple.fr/a. Merci'), [{ texte: 'Voir ' }, { texte: 'https://exemple.fr/a', lien: 'https://exemple.fr/a' }, { texte: '.' }, { texte: ' Merci' }]);
+  for (const t of ['javascript:alert(1)', 'http://exemple.fr', 'https://banque.fr@exemple.fr']) assert.ok(morceaux(t).every((x) => !x.lien), t);
+});
+test('ce qui attend le réseau se range après, et disparaît une fois arrivé', () => {
+  const le = '2027-01-01T10:00:00.000Z', recus = [{ id: `${le}-abcdefgh`, de: 'candidat', texte: 'A', le }], attente = [{ envoi: 'abcdefgh', texte: 'A', le }, { envoi: 'ijklmnop', texte: 'B', le }];
+  assert.deepEqual(ranger(recus, attente, 'candidat').map((m) => m.texte), ['A', 'B']);
+});
+test('les jours et les heures sont ceux de Paris', () => {
+  const n = new Date('2027-01-01T23:30:00Z');
+  assert.equal(heureDe('2027-01-01T22:05:00Z'), '23\u00a0h\u00a005'); assert.equal(jourDe('2027-01-01T23:10:00Z', n), 'Aujourd’hui'); assert.equal(jourDe('2027-01-01T22:10:00Z', n), 'Hier'); assert.match(jourDe('2026-12-01T12:00:00Z', n), /^Mardi 1er décembre$/);
+});

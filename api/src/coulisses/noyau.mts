@@ -126,7 +126,7 @@ export const nouvelles = async (c: Contexte, d: DependancesCoulisses, candidat: 
   }))).flat();
 
 /** Ces écritures-là ne changent rien pour l'autre : une page qui se fait, une lecture, un morceau de fichier. */
-const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression)$|PUT \/(vu|lu|impression\/morceau|consignes|analyse|plus-tard)$)/;
+const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard)$)/;
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;

@@ -7,10 +7,10 @@ import { atelier } from '../atelier.js';
 import { ORDRE, adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js';
 import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
+import { creerConversation } from '../conversation.js';
 
 const ETAPES = { a_relire: 'À relire', prete: 'Feu vert donné', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
 const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['entreprise', 'Entreprise']];
-const RELIRE_MS = 20_000;
 const pluriel = (n, un, des) => (n > 1 ? `${n} ${des}` : un);
 const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
 const venue = (c) => (c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
@@ -26,6 +26,16 @@ async function liste(el, ctx) {
   // Un point rouge dit d'entrer ; le reste de la carte dit pourquoi. Jamais le détail de tout ce qui attend : c'est dans la fiche.
   el.append(h('div', { class: 'personnes' }, tous.map((c) => { const [t, ...reste] = c.aFaire; return h('a', { class: `personne${t ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, t ? `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}${reste.length ? `, et ${reste.length === 1 ? 'une autre chose' : `${reste.length}\u00a0autres`}` : ''}` : venue(c))); })));
 }
+
+/** Un brouillon ne reste que le temps de l'onglet ; l'ambiance et les emojis récents suivent l'appareil. */
+const memoireDe = (id) => {
+  const ou = (cle) => (cle === 'brouillon' || cle === 'attente' ? [sessionStorage, `hf-msg:${id}:${cle}`] : [localStorage, `hf-msg:${cle}`]);
+  return {
+    lire(cle) { try { const [s, k] = ou(cle); return JSON.parse(s.getItem(k)); } catch { return null; } },
+    ecrire(cle, v) { try { const [s, k] = ou(cle); s.setItem(k, JSON.stringify(v)); } catch { /* tant pis */ } },
+    oublier(cle) { try { const [s, k] = ou(cle); s.removeItem(k); } catch { /* tant pis */ } },
+  };
+};
 
 async function dossier(el, ctx, id, offre, partie, precis) {
   const base = `/v1/admin/candidats/${encodeURIComponent(id)}`, m = (module, chemin = '') => `${base}/m/${module}${chemin}`;
@@ -225,15 +235,11 @@ async function dossier(el, ctx, id, offre, partie, precis) {
   }
 
   // -------------------------------------------------------------------------------- les messages
-  let envoi = '', vus = 0;
-  const fil = h('div', { class: 'fil-d', role: 'log', 'aria-label': `Messages avec ${c.prenom}`, tabindex: '0' }), mot = h('textarea', { rows: '2', maxlength: '4000', 'aria-label': `Écrire à ${c.prenom}`, placeholder: `Écrire à ${c.prenom}` });
-  blocs.messages.append(h('h3', {}, 'Vos messages.'), fil, h('form', { class: 'repondre', onsubmit: (e) => { e.preventDefault(); const texte = mot.value.trim(); if (!texte) return; envoi ||= crypto.randomUUID(); essayer(e.submitter, async () => { await ctx.api.post(m('messages'), { texte, envoi }); envoi = ''; mot.value = ''; await lireMessages(); }); } }, mot, h('button', { class: 'principal' }, 'Envoyer')));
-  async function lireMessages() {
-    const r = await ctx.api.get(m('messages'));
-    if (r.messages.length !== vus) { vus = r.messages.length; fil.replaceChildren(...r.messages.map((x) => h('p', { class: x.de === 'equipe' ? 'moi' : '' }, x.texte, h('time', { datetime: x.le }, quand(x.le))))); fil.scrollTop = fil.scrollHeight; }
-    fil.hidden = !r.messages.length;
-    if (r.nouveaux) await ctx.api.put(m('messages', '/lu'), {});
-  }
+  const parole = offre ? null : creerConversation({
+    moi: 'equipe', autre: c.prenom, clair: true, dire: (t) => ctx.annoncer(t), memoire: memoireDe(id),
+    api: (methode, chemin = '', corps) => ctx.api[methode.toLowerCase()](m('messages', chemin), corps),
+  });
+  if (parole) { blocs.messages.className = 'bloc parole'; blocs.messages.append(parole.el); }
 
   // -------------------------------------------------------------------------------- ce qui bloquait, le paiement
   async function lireParcours() {
@@ -260,9 +266,8 @@ async function dossier(el, ctx, id, offre, partie, precis) {
   const poser = async (bloc, lire) => { try { await lire(); } catch (e) { if (e.statut === 401) throw e; bloc.replaceChildren(h('p', { class: 'discret' }, messageErreur(e)), ajouter('Réessayer', () => poser(bloc, lire))); } };
   montrerAcces(c);
   d = { candidatures: [], taches: [], autres: [], rendezvous: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
-  await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens), offre ? null : poser(blocs['rendez-vous'], lireRdv)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : lireMessages().catch(ctx.signaler), offre ? null : poser(blocs.bloquait, lireParcours)]);
+  await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens), offre ? null : poser(blocs['rendez-vous'], lireRdv)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : poser(blocs.bloquait, lireParcours)]);
   if (partie) requestAnimationFrame(() => blocs[partie].scrollIntoView({ block: 'start', behavior: 'instant' }));
   if (precis) { const r = d.rendezvous.find((x) => x.id === precis); if (r) ouvrirRdv(r); }
-  const minuteur = setInterval(() => { if (!document.hidden && !offre) lireMessages().catch(() => {}); }, RELIRE_MS);
-  return () => { clearInterval(minuteur); document.querySelector('dialog.ecrire')?.remove(); };
+  return () => { parole?.arreter(); document.querySelector('dialog.ecrire')?.remove(); };
 }
