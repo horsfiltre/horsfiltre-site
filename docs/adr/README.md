@@ -14,5 +14,6 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0008 | Préproduction provisoire dans le compte de production | 3 novembre 2026 | Acceptée le 3 novembre 2026, jusqu'à la création du compte `horsfiltre-preprod` |
 | 0009 | Nouvelle direction du site : un objet animé par page | 31 décembre 2026 | Proposée |
 | 0010 | Surveiller la production, et ne réveiller quelqu'un que si c'est utile | 1er janvier 2027 | Proposée |
+| 0011 | Appliquer l'infrastructure de production depuis GitHub | 1er janvier 2027 | Proposée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.
