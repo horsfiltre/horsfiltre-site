@@ -25,6 +25,11 @@ resource "aws_sesv2_configuration_set" "transactionnel" {
   suppression_options {
     suppressed_reasons = ["BOUNCE", "COMPLAINT"]
   }
+
+  # AWS renvoie ce bloc même quand personne ne l'a réglé : sans cette ligne, chaque plan voudrait l'effacer.
+  lifecycle {
+    ignore_changes = [delivery_options]
+  }
 }
 
 # Même règle au niveau du compte : elle vaut pour tout envoi, ensemble de configuration ou non.
