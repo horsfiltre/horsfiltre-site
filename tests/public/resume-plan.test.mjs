@@ -6,7 +6,7 @@ const plan = (...l) => ({ resource_changes: l.map(([address, ...actions]) => ({ 
 
 test('plan : seules les adresses et les actions sortent, jamais une valeur', () => {
   const r = resumer(plan(['b', 'create'], ['a', 'update'], ['c', 'no-op'], ['d', 'read']), 'abc');
-  assert.deepEqual(r.lignes, ['ajouter : b', 'modifier : a']);
+  assert.deepEqual(r.lignes, ['ajouter : b', 'modifier : a (secret)']);
   assert.ok(!JSON.stringify(r).includes('valeur-privee'));
   assert.equal(refus(r, r.empreinte), undefined); assert.equal(refus(r, undefined), undefined);
 });
@@ -22,4 +22,15 @@ test('plan : un autre commit, une ressource de plus ou une empreinte vide sont r
   assert.match(refus(resumer(plan(['a', 'create']), 'abd'), r.empreinte), /relire/);
   assert.match(refus(resumer(plan(['a', 'create'], ['b', 'create']), 'abc'), r.empreinte), /relire/);
   assert.match(refus(r, ''), /relire/);
+});
+
+test('plan : une modification nomme les réglages touchés, sans leurs valeurs', () => {
+  const change = { actions: ['update'], before: { nom: 'x', bloc: [{ a: 'prive-1', b: 2 }], vide: [], absent: null }, after: { nom: 'x', bloc: [{ a: 'prive-2', b: 2 }], vide: [{ c: 'prive-3' }], absent: null }, after_unknown: { calcule: true } };
+  const { lignes } = resumer({ resource_changes: [{ address: 'm', change }] }, 'abc');
+  assert.deepEqual(lignes, ['modifier : m (bloc.a, calcule, vide.c)']);
+});
+
+test('plan : un bloc vide retiré est nommé aussi', () => {
+  const { lignes } = resumer({ resource_changes: [{ address: 'm', change: { actions: ['update'], before: { suivi: [{}] }, after: { suivi: [] }, after_unknown: {} } }] }, 'abc');
+  assert.deepEqual(lignes, ['modifier : m (suivi)']);
 });
