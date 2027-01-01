@@ -22,6 +22,11 @@ test('registre : vingt modules tiennent dans la barre, sans en perdre un', () =>
   assert.equal(ranger(tous.slice(0, PLACES)).plus.length, 0);
 });
 
+test('registre : le bouton permanent ne prend la place d’aucun onglet', () => {
+  const r = ranger([m('aa', 1), m('bb', 2, { place: 'toujours' }), m('cc', 3)]);
+  assert.equal(r.toujours.id, 'bb'); assert.deepEqual(r.barre.map((x) => x.id), ['aa', 'cc']);
+});
+
 test('contrat : chaque écran a son serveur, et l’inverse', () => {
   assert.deepEqual(MODULES.map((x) => x.id).sort(), SERVEUR.map((x) => x.id).sort());
   assert.equal(choisir(MODULES, MODULES.map((x) => x.id)).length, MODULES.length);
@@ -50,4 +55,8 @@ test('page : aucun script ni style intégré, jamais référencée', () => {
 test('réseau : une panne donne une phrase, pas un code', async () => {
   await assert.rejects(creerApi('https://x', async () => { throw new TypeError('x'); })('GET', '/moi'), (e) => e.statut === 0 && /réseau/.test(e.message));
   await assert.rejects(creerApi('https://x', async () => new Response('<html>', { status: 502 }))('GET', '/moi'), (e) => e.statut === 502 && e.message.length > 10);
+});
+test('recherche : accents, majuscules et milieu du nom', async () => {
+  const { correspond } = await import('../js/mots.js');
+  assert.ok(correspond('Élan & Fils', 'elan')); assert.ok(correspond('Le Petit Atelier', 'atel')); assert.ok(correspond('Maison Verne', '')); assert.ok(!correspond('Maison Verne', 'no'));
 });

@@ -24,7 +24,7 @@ async function demarrer() {
     }
     nuit(false);
     if (accueil) history.replaceState(null, '', '/');
-    noyau = creerNoyau({ scene, barre, api, moi, modules: MODULES, annoncer, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
+    noyau = creerNoyau({ scene, barre, nuit, api, moi, modules: MODULES, annoncer, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
     await noyau.demarrer();
   }
   await entrer();

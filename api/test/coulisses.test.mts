@@ -161,3 +161,27 @@ test('contrat : chaque module inscrit le respecte', () => {
     for (const l of x.lit ?? []) assert.ok(MODULES.some((y) => y.id === l), `${x.id} lit ${l}, qui n’existe pas`);
   }
 });
+
+test('candidatures : on ajoute, on fait avancer, et un lien piégé est refusé', async () => {
+  const m = await monde(); await m.ouvrir(); const cookie = await m.entrer(), u = '/v1/coulisses/m/candidatures';
+  const r = await m.appel('POST', u, { entreprise: ' Atelier  Nord ', poste: 'Chargée d’accueil', lien: 'https://exemple.fr/offre' }, { cookie });
+  assert.equal(r.json.entreprise, 'Atelier Nord'); assert.equal(r.json.etape, 'envoyee');
+  for (const lien of ['javascript:alert(1)', 'http://exemple.fr', 'https://a:b@exemple.fr', 'pas un lien']) assert.equal((await m.appel('POST', u, { entreprise: 'A', poste: 'B', lien }, { cookie })).statut, 422, lien);
+  assert.equal((await m.appel('POST', u, { entreprise: ' ', poste: 'B' }, { cookie })).statut, 422);
+  const e = await m.appel('PUT', `${u}/etape`, { id: r.json.id, etape: 'entretien', version: r.json.version }, { cookie });
+  assert.equal(e.json.etape, 'entretien');
+  assert.equal((await m.appel('PUT', `${u}/etape`, { id: r.json.id, etape: 'signee', version: r.json.version }, { cookie })).statut, 409, 'une vieille page n’écrase rien');
+});
+
+test('appel : tout en une lecture, les entretiens d’abord, et rien de la candidature d’un autre', async () => {
+  const m = await monde(), id = await m.ouvrir('Lina'); await m.ouvrir('Sam');
+  const lina = await m.entrer('lina@exemple.fr'), sam = await m.entrer('sam@exemple.fr'), u = '/v1/coulisses/m/candidatures';
+  const a = (await m.appel('POST', u, { entreprise: 'Premiere', poste: 'P' }, { cookie: lina })).json; m.avancer(60_000);
+  await m.appel('POST', u, { entreprise: 'Seconde', poste: 'P' }, { cookie: lina });
+  await m.appel('PUT', `${u}/etape`, { id: a.id, etape: 'entretien', version: a.version }, { cookie: lina });
+  await m.magasin.ecrire(`CAND#${id}`, `candidatures#d-${a.id}`, { patch: [{ titre: 'Pour commencer', texte: 'Bonjour.' }] }, 0);
+  const r = (await m.appel('GET', '/v1/coulisses/m/appel', undefined, { cookie: lina })).json.candidatures;
+  assert.deepEqual(r.map((c: any) => c.entreprise), ['Premiere', 'Seconde']);
+  assert.equal(r[0].documents.patch[0].texte, 'Bonjour.'); assert.deepEqual(r[1].documents, {});
+  assert.deepEqual((await m.appel('GET', '/v1/coulisses/m/appel', undefined, { cookie: sam })).json.candidatures, []);
+});
