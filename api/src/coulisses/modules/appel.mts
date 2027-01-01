@@ -11,7 +11,7 @@ export const appel: ModuleServeur = {
     'GET ': async ({ autre }) => {
       const r = autre('candidatures'), [liste, documents] = await Promise.all([r.lister<Candidature>('c-'), r.lister<Documents>('d-')]);
       const par = new Map(documents.map((d) => [d.cle.slice(2), d.valeur]));
-      return { candidatures: liste.map(({ valeur: { id, entreprise, poste, lien, etape, envoyeeLe, bougeLe } }) => ({ id, entreprise, poste, lien, etape, envoyeeLe, bougeLe, documents: par.get(id) ?? {} }))
+      return { candidatures: liste.map(({ valeur: { id, entreprise, poste, lien, etape, bougeLe, etoffe } }) => { const { patch, cv, lettre } = par.get(id) ?? {}; return { id, entreprise, poste, lien, etape, bougeLe, etoffe, documents: { patch, cv, lettre } }; })
         .sort((a, b) => ORDRE[a.etape] - ORDRE[b.etape] || b.bougeLe.localeCompare(a.bougeLe)) };
     },
   },

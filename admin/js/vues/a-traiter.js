@@ -58,7 +58,7 @@ export async function monter(el, ctx) {
 
   async function relire() {
     const r = await ctx.api.get('/v1/admin/a-traiter');
-    choses = r.choses; prochainLibre = r.prochainLibre;
+    ctx.coulisses(r.coulisses); choses = r.choses; prochainLibre = r.prochainLibre;
     afficher();
     if (ouverte && !choses.some((c) => cleDe(c) === ouverte)) fermer();
   }
@@ -156,7 +156,7 @@ export async function monter(el, ctx) {
     const acces = () => {
       const prenom = h('input', { value: r.prenom, autocomplete: 'off', maxlength: '40' }), email = h('input', { type: 'email', value: r.email, autocomplete: 'off', inputmode: 'email' });
       const envoi = () => ctx.api.post('/v1/admin/candidats', { reservationId: r.id, prenom: prenom.value, email: email.value });
-      return { haut: 'Les Coulisses', titre: `Le badge de ${r.prenom} est prêt.`,
+      return { haut: 'Les Coulisses', titre: `Ouvrir Les Coulisses à ${r.prenom} ?`,
         corps: [h('p', { class: 'sous' }, 'Vérifiez, puis envoyez. Un e-mail part avec le lien pour entrer, rien d’autre à faire.'), h('div', { class: 'saisie' }, champ('Prénom', prenom), champ('E-mail', email)), faits(['Parcours', RECHERCHES[r.recherche] ?? r.recherche]), h('p', { class: 'fiche-erreur', role: 'alert' })],
         pied: [principal('Envoyer son invitation', (e) => regler(c, e.currentTarget, null, 'C’est parti', { envoi, apres: `L’invitation de ${prenom.value} est partie.` })), second('Plus tard', fermer)] };
     };

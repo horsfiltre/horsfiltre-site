@@ -2,7 +2,8 @@
 import { FORMAT_EMAIL_SIMPLE, nettoyerEmail, nettoyerPrenom } from './saisie.mts';
 import { Candidats, Sessions, type Candidat } from './candidats.mts';
 import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
-import type { DependancesCoulisses } from './noyau.mts';
+import { aFaire, executer, type DependancesCoulisses } from './noyau.mts';
+import { MODULES } from './modules/index.mts';
 
 const vue = (c: Candidat) => c;
 const auditer = (c: Contexte, action: string, cible: string) => c.deps.journal?.({ niveau: 'info', evenement: 'admin_action', action, acteur: c.req.identite?.sub, cible });
@@ -22,7 +23,10 @@ async function inviter(c: Contexte, d: DependancesCoulisses, candidat: Candidat)
 }
 
 export const ROUTES_ADMIN_COULISSES: Route[] = [
-  route('GET', 'candidats', 'admin_candidats', async (_c, d) => json(200, (await new Candidats(d.magasin).lister()).sort((a, b) => b.creeLe.localeCompare(a.creeLe)).map(vue))),
+  route('GET', 'candidats', 'admin_candidats', async (c, d) => {
+    const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
+    return json(200, tous.sort((a, b) => Number(!a.aFaire.length) - Number(!b.aFaire.length) || b.creeLe.localeCompare(a.creeLe)));
+  }),
   route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
     const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
     const o = (corps.valeur ?? {}) as Record<string, unknown>, id = typeof o.reservationId === 'string' ? o.reservationId : '';
@@ -37,6 +41,13 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     // Un double appui ne renvoie pas un second message.
     return cree.candidat.inviteLe ? json(200, vue(cree.candidat)) : inviter(c, d, cree.candidat);
   }),
+  ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, `candidats/${ID}/m/([a-z][a-z-]{1,23})(/[\\w/-]{1,80})?`, 'admin_module', async (c, d) => {
+    const [id, nom, chemin = ''] = c.parametres as [string, string, string?], f = await new Candidats(d.magasin).lire(id);
+    if (!f) return introuvable();
+    const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`);
+    if (methode !== 'GET' && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
+    return r;
+  })),
   route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {
     const [id, geste] = c.parametres as [string, string], candidats = new Candidats(d.magasin), f = await candidats.lire(id);
     if (!f) return introuvable();

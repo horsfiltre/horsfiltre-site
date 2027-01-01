@@ -1,108 +1,119 @@
-// Le noyau de l'écran : il monte les modules, et les garde séparés. Un module qui échoue laisse une carte calme à sa place ;
-// la barre, les autres modules et la session continuent.
+// Le noyau : la scène. Chaque module apporte sa rangée et ses grandes affiches ; le noyau les range, et les garde séparés.
+// Un module qui échoue perd sa rangée, rien de plus.
 import { h } from './dom.js';
-import { calme, entrer, memoire, vibrer } from './gestes.js';
-import { choisir, ranger } from './registre.js';
+import { drap, ENCRE } from './etoffe.js';
+import { calme, memoire, vibrer } from './gestes.js';
+import { choisir } from './registre.js';
 
-const DELAI_MS = 15_000;
+const DELAI_MS = 15_000, AFFICHES = 5;
 const delai = (p, ms) => { let t; return Promise.race([p, new Promise((_, non) => { t = setTimeout(() => non(new Error('trop_long')), ms); })]).finally(() => clearTimeout(t)); };
 
-export function creerNoyau({ scene, barre, nuit = () => {}, api, moi, modules, sortir, deconnecter = sortir, annoncer, signaler = () => {} }) {
-  const tous = choisir(modules, moi.modules, (id) => signaler(id, 'contrat')), { toujours, barre: places, plus } = ranger(tous);
-  const oreilles = new Map();
-  let ici, quitter, tour = 0, avant = '', rang = 0;
+export function creerNoyau({ scene, api, moi, modules, sortir, deconnecter = sortir, signaler = () => {} }) {
+  const tous = choisir(modules, moi.modules, (id) => signaler(id, 'contrat')), vues = new Map(), donnees = new Map(), echecs = new Set(), gardes = new Map(tous.map((m) => [m.id, memoire(`lu:${m.id}`)]));
+  const toujours = tous.find((m) => m.place === 'toujours'), coin = tous.find((m) => m.place === 'coin');
+  const pile = [];
+  let vivant = true, enAttente = false;
 
-  const contexte = (m) => Object.freeze({
+  // ------------------------------------------------------------------------------------------ les écrans : ce qu'on touche grandit
+
+  const dessous = () => pile.at(-1)?.el ?? scene;
+  function passer(faire, avant, apres) {
+    if (!document.startViewTransition || calme()) { faire(); return; }
+    const a = avant?.isConnected ? avant : null;
+    if (a) a.style.viewTransitionName = 'affiche';
+    let b;
+    const v = document.startViewTransition(() => { if (a) a.style.viewTransitionName = ''; faire(); b = apres(); if (b) b.style.viewTransitionName = 'affiche'; });
+    v.ready.catch(() => {});
+    v.finished.finally(() => { if (b) b.style.viewTransitionName = ''; });
+  }
+  function ouvrir(nom, contenu, { depuis, enFermant } = {}) {
+    vibrer(8);
+    const el = h('section', { class: 'ecran', role: 'dialog', 'aria-modal': 'true', 'aria-label': nom }, contenu, h('button', { type: 'button', class: 'croix', 'aria-label': 'Fermer', onclick: () => fermer() }));
+    const retour = document.activeElement;
+    passer(() => { dessous().inert = true; if (permanent) permanent.inert = true; document.body.append(el); pile.push({ el, depuis, retour, enFermant }); el.querySelector('h1,h2')?.focus({ preventScroll: true }); }, depuis, () => el.querySelector('.tete'));
+    return el;
+  }
+  function fermer(combien = 1) {
+    const partis = pile.splice(-combien);
+    if (!partis.length) return;
+    const premier = partis[0], dernier = partis.at(-1);
+    passer(() => {
+      for (const x of partis) { x.el.remove(); try { x.enFermant?.(); } catch { signaler('ecran', 'fermeture'); } }
+      if (!pile.length && enAttente) { enAttente = false; dessiner(); }
+      dessous().inert = false; if (!pile.length && permanent) permanent.inert = false;
+      if (premier.retour?.isConnected) premier.retour.focus({ preventScroll: true });
+    }, dernier.el.querySelector('.tete'), () => (premier.depuis?.isConnected ? premier.depuis : null));
+  }
+  const clavier = (e) => { if (e.key === 'Escape') fermer(); };
+  addEventListener('keydown', clavier);
+
+  function dire(texte) {
+    document.querySelector('.mot')?.remove();
+    const m = h('div', { class: 'mot', role: 'status' }, texte);
+    document.body.append(m); setTimeout(() => m.remove(), 3600);
+  }
+
+  // ------------------------------------------------------------------------------------------ ce que reçoit un module
+
+  const contextes = new Map(tous.map((m) => [m.id, Object.freeze({
     moi: Object.freeze({ prenom: moi.prenom, recherche: moi.recherche, accompagnant: moi.accompagnant }),
     /** Le module n'appelle que ses propres adresses. */
-    api: async (methode, chemin = '', corps) => {
-      const garde = memoire(`lu:${m.id}`);
-      try {
-        const r = await api(methode, `/m/${m.id}${chemin}`, corps);
-        if (methode === 'GET') garde.ecrire(chemin, r);
-        return r;
-      } catch (e) {
-        if (e.statut === 401) sortir();
-        // Sans réseau, une lecture rend ce qu'on avait vu la dernière fois. Aucun module n'a à s'en occuper.
-        const avant = methode === 'GET' && e.statut === 0 ? garde.lire(chemin) : null;
-        if (avant) return avant;
-        throw e;
-      }
-    },
-    /** Ce qu'on savait déjà, tout de suite, et ce qui vient d'arriver. L'écran s'ouvre sans attendre le réseau. */
-    lire(chemin = '') { return { connu: memoire(`lu:${m.id}`).lire(chemin), frais: this.api('GET', chemin) }; },
-    memoire: memoire(`m:${m.id}`),
-    dire: (fait, detail) => { for (const f of oreilles.get(`${m.id}:${fait}`) ?? []) { try { f(detail); } catch { signaler(m.id, 'ecoute'); } } },
-    ecouter: (nom, f) => { const s = oreilles.get(nom) ?? new Set(); s.add(f); oreilles.set(nom, s); return () => s.delete(f); },
-    aller: (id) => { if (tous.some((x) => x.id === id)) location.hash = id; },
-    /** Referme un écran ouvert par-dessus les autres, et revient là où l'on était. */
-    fermer: () => { location.hash = avant || places[0]?.id || ''; },
-    annoncer,
-  });
+    async api(methode, chemin = '', corps) { try { return await api(methode, `/m/${m.id}${chemin}`, corps); } catch (e) { if (e.statut === 401) sortir(); throw e; } },
+    /** Ce qu'un autre module a affiché, en lecture, et seulement s'il l'a déclaré. */
+    autre(id) { if (!m.lit?.includes(id)) throw new Error(`lecture_non_declaree:${m.id}:${id}`); return structuredClone(donnees.get(id) ?? null); },
+    memoire: memoire(`m:${m.id}`), ouvrir, fermer, dire,
+    /** Après une écriture : on relit ce module et ceux qui dépendent de lui, puis la scène suit. */
+    async relire() { await Promise.all(tous.filter((x) => x === m || x.lit?.includes(m.id)).map(charger)); redessiner(); return donnees.get(m.id); },
+    donnees: () => donnees.get(m.id),
+  })]));
 
-  const styles = new Map();
-  const style = (m) => { if (!m.style) return Promise.resolve(); if (!styles.has(m.id)) styles.set(m.id, new Promise((ok) => { const l = h('link', { rel: 'stylesheet', href: `/modules/${m.id}/style.css` }); l.onload = ok; l.onerror = ok; document.head.append(l); })); return styles.get(m.id); };
-
-  function repos(m, recommencer) {
-    return h('section', { class: 'repos' }, h('h1', { tabindex: '-1' }, 'Cette page se repose.'), h('p', { class: 'sous' }, navigator.onLine === false ? 'Vous n’avez pas de réseau. Elle revient avec lui.' : 'Le reste des Coulisses fonctionne. Réessayez dans un instant.'), h('button', { type: 'button', class: 'principal', onclick: recommencer }, 'Réessayer'));
-  }
-
-  /** La pastille blanche suit l'onglet choisi, quelle que soit la longueur des mots. */
-  const glisser = () => { const a = barre.querySelector('[aria-current]'); if (a) { barre.style.setProperty('--x', `${a.offsetLeft}px`); barre.style.setProperty('--w', `${a.offsetWidth}px`); } };
-  const taille = new ResizeObserver(glisser);
-
-  async function afficher({ forcer = false } = {}) {
-    const voulu = location.hash.slice(1), m = voulu === 'plus' && plus.length ? null : tous.find((x) => x.id === voulu) ?? places[0];
-    const nom = m === null ? 'plus' : m?.id;
-    if (nom === ici && !forcer) return;
-    const dessus = Boolean(m) && m === toujours; // ouvert par-dessus : la barre et le compte s'effacent
-    if (!dessus) avant = nom ?? '';
-    ici = nom;
-    document.body.classList.toggle('dessus', dessus); nuit(m?.fond === 'nuit');
-    const sens = i => Math.sign(i - rang), moiMeme = ++tour;
-    try { quitter?.(); } catch { signaler('inconnu', 'fermeture'); }
-    quitter = undefined;
-    const i = Math.max(0, m === null || plus.includes(m) ? places.length : places.indexOf(m));
-    [...barre.querySelectorAll('a')].forEach((a, n) => (n === i ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-    glisser();
-    const el = h('div', { class: `module m-${nom}` });
-    const vers = dessus ? 0 : sens(i);
-    if (!dessus) rang = i;
-    if (!calme()) el.animate(dessus ? [{ transform: 'translateY(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ transform: `translateX(${vers * 32}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
-    scene.replaceChildren(el); scrollTo(0, 0);
-    if (m === null) { el.append(h('h1', { tabindex: '-1' }, 'Et aussi.'), h('div', { class: 'suite' }, plus.map((x) => h('a', { href: `#${x.id}` }, x.titre)))); entrer(el); return; }
-    if (!m) { el.append(repos(null, () => location.reload())); return; }
+  async function charger(m) {
     try {
-      const [vue] = await delai(Promise.all([m.charger(), style(m)]), DELAI_MS);
-      if (moiMeme !== tour) return;
-      const fin = await delai(Promise.resolve(vue.monter(el, contexte(m))), DELAI_MS);
-      if (typeof fin === 'function') { if (moiMeme === tour) quitter = fin; else fin(); }
+      const d = await contextes.get(m.id).api('GET');
+      donnees.set(m.id, d); gardes.get(m.id).ecrire('', d); echecs.delete(m.id);
     } catch (e) {
-      if (moiMeme !== tour || e.statut === 401) return;
-      signaler(m.id, e.name);
-      el.replaceChildren(repos(m, () => afficher({ forcer: true }))); entrer(el.firstChild);
+      // Sans réseau, ce qu'on avait vu la dernière fois suffit. Sinon, sa rangée se repose.
+      if (!donnees.has(m.id)) { echecs.add(m.id); signaler(m.id, e.code ?? e.name); }
     }
-    if (moiMeme === tour) el.querySelector('h1')?.focus({ preventScroll: true });
+  }
+  const essayer = (m, quoi, defaut) => { const v = vues.get(m.id), d = donnees.get(m.id); if (!v?.[quoi] || !d) return defaut; try { return v[quoi](contextes.get(m.id), d) ?? defaut; } catch (e) { echecs.add(m.id); signaler(m.id, e.name); return defaut; } };
+  const geste = (m, f) => (depuis) => { try { const r = f(depuis); r?.catch?.(() => dire('Cette page se repose un instant.')); } catch (e) { signaler(m.id, e.name); dire('Cette page se repose un instant.'); } };
+
+  // ------------------------------------------------------------------------------------------ la scène
+
+  const permanent = toujours && h('button', { type: 'button', class: 'appel', onclick: () => { const m = toujours; geste(m, () => { if (!vues.get(m.id) || !donnees.has(m.id)) throw new Error('pas_pret'); return vues.get(m.id).ouvrir(contextes.get(m.id), donnees.get(m.id)); })(); } }, h('i', { 'aria-hidden': 'true' }), toujours.titre);
+  const redessiner = () => { if (!vivant) return; if (pile.length) enAttente = true; else dessiner(); };
+
+  function dessiner() {
+    const unes = tous.flatMap((m) => essayer(m, 'affiches', []).map((a) => ({ ...a, geste: geste(m, a.geste) }))).sort((a, b) => a.rang - b.rang).slice(0, AFFICHES);
+    if (!unes.length) unes.push({ haut: 'Les Coulisses', titre: `${moi.prenom}, vous y êtes.`, texte: `${moi.accompagnant} prépare votre première étape. Elle arrivera ici.`, etoffe: 0, nom: 'Les Coulisses' });
+    const garde = scene.querySelector('.affiches')?.scrollLeft ?? 0, haut = scrollY;
+    const points = h('div', { class: 'points', 'aria-hidden': 'true', hidden: unes.length < 2 }, unes.map(() => h('i')));
+    const affiches = h('div', { class: 'affiches', tabindex: '0', role: 'region', 'aria-label': 'Maintenant' }, unes.map((u) => h('article', { class: 'une' }, drap(u.etoffe, u.nom), h('div', { class: 'ombre' }), h('small', {}, u.haut), h('h2', { tabindex: '-1' }, u.titre), h('p', {}, u.texte), u.bouton ? h('button', { type: 'button', class: 'plein', onclick: () => u.geste() }, u.bouton) : null)));
+    const suivre = () => { const i = Math.round(affiches.scrollLeft / (affiches.clientWidth || 1)); [...points.children].forEach((p, k) => p.classList.toggle('ici', k === i)); };
+    affiches.addEventListener('scroll', () => requestAnimationFrame(suivre), { passive: true });
+    const etages = tous.filter((m) => m.place === 'etage').map((m) => {
+      const e = essayer(m, 'etage', null);
+      if (echecs.has(m.id)) return h('section', { class: 'etage' }, h('h3', {}, m.titre), h('div', { class: 'rang' }, h('button', { type: 'button', class: 'lecon repose', onclick: async (ev) => { ev.currentTarget.disabled = true; await charger(m); redessiner(); } }, drap(ENCRE, m.titre), h('div', { class: 'ombre' }), h('b', {}, 'Se repose un instant'), h('em', {}, 'Touchez pour réessayer'))));
+      return e?.cartes?.length ? h('section', { class: 'etage' }, h('h3', {}, e.titre, e.sous ? h('span', {}, e.sous) : null), h('div', { class: 'rang' }, e.cartes)) : null;
+    });
+    const nouveaux = coin ? essayer(coin, 'signal', 0) : 0;
+    const rond = coin && donnees.has(coin.id) ? h('button', { type: 'button', class: `rond${nouveaux ? ' neuf' : ''}`, 'aria-label': `${coin.titre}${nouveaux ? `, ${nouveaux} nouveau${nouveaux > 1 ? 'x' : ''}` : ''}`, onclick: () => geste(coin, () => vues.get(coin.id).ouvrir(contextes.get(coin.id), donnees.get(coin.id)))() }, [...(moi.accompagnant || '·')][0].toLocaleUpperCase('fr')) : null;
+    scene.replaceChildren(h('h1', { class: 'invisible' }, `Les Coulisses de ${moi.prenom}`), rond ?? '', affiches, points, ...etages.filter(Boolean), h('footer', { class: 'fin' }, h('button', { type: 'button', onclick: deconnecter }, 'Se déconnecter de cet appareil')));
+    affiches.scrollLeft = garde; scrollTo(0, haut); suivre();
   }
 
-  const feuille = h('dialog', { class: 'feuille', 'aria-labelledby': 'vous-titre' });
-  const vous = h('button', { type: 'button', class: 'vous', 'aria-label': 'Votre compte', onclick() {
-    const corps = h('div', {}, h('h2', { id: 'vous-titre', tabindex: '-1' }, `${moi.prenom}.`), h('p', { class: 'sous' }, moi.cle ? 'Un regard suffit pour entrer.' : 'Vous entrez avec un code reçu par e-mail.'),
-      h('button', { type: 'button', class: 'principal', onclick: () => feuille.close() }, 'Rester'), h('button', { type: 'button', class: 'lien large', onclick: () => { feuille.close(); deconnecter(); } }, 'Se déconnecter de cet appareil'));
-    feuille.replaceChildren(corps); feuille.showModal(); entrer(corps);
-  } }, [...moi.prenom][0].toLocaleUpperCase('fr'));
-  document.body.append(vous, feuille);
-
-  const liens = [...places.map((m) => [m.id, m.titre]), ...(plus.length ? [['plus', 'Plus']] : [])];
-  barre.replaceChildren(...(liens.length > 1 ? liens : []).map(([id, t]) => h('a', { href: `#${id}`, onclick: () => vibrer(6) }, t)));
-  barre.hidden = liens.length < 2;
-  const permanent = toujours && h('nav', { class: 'toujours', 'aria-label': 'Un appel' }, h('a', { href: `#${toujours.id}`, onclick: () => vibrer(10) }, h('i', { 'aria-hidden': 'true' }), toujours.titre));
-  if (permanent) document.body.append(permanent);
-  /** Une fois l'écran posé, tout le reste se prépare en silence : les pages suivantes s'ouvrent d'un coup. */
-  const preparer = () => tous.forEach((m) => { m.charger().catch(() => {}); style(m); if (m.precharge) contexte(m).api('GET').catch(() => {}); });
-  const bientot = setTimeout(() => (globalThis.requestIdleCallback ?? setTimeout)(preparer), 1500);
-  const auHash = () => afficher();
-  addEventListener('hashchange', auHash);
-  taille.observe(barre);
-  return { demarrer: () => afficher({ forcer: true }), arreter() { tour++; removeEventListener('hashchange', auHash); clearTimeout(bientot); taille.disconnect(); permanent?.remove(); document.body.classList.remove('dessus'); vous.remove(); feuille.remove(); try { quitter?.(); } catch { /* on s'en va */ } barre.hidden = true; } };
+  return {
+    async demarrer() {
+      for (const m of tous) { const g = gardes.get(m.id).lire(''); if (g) donnees.set(m.id, g); }
+      await Promise.all(tous.map(async (m) => { try { vues.set(m.id, await delai(m.charger(), DELAI_MS)); } catch (e) { echecs.add(m.id); signaler(m.id, e.name); } }));
+      const connu = tous.every((m) => donnees.has(m.id)), frais = Promise.all(tous.map((m) => delai(charger(m), DELAI_MS).catch(() => { if (!donnees.has(m.id)) echecs.add(m.id); })));
+      if (connu) frais.then(redessiner); else await frais; // on montre aussitôt ce qu'on connaît
+      if (!vivant) return;
+      dessiner();
+      if (permanent) document.body.append(permanent);
+    },
+    async reprendre() { await Promise.all(tous.map(charger)); redessiner(); },
+    arreter() { vivant = false; removeEventListener('keydown', clavier); while (pile.length) pile.pop().el.remove(); permanent?.remove(); scene.inert = false; },
+  };
 }

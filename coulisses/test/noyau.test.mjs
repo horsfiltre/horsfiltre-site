@@ -2,52 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PLACES, choisir, ranger } from '../js/registre.js';
+import { choisir } from '../js/registre.js';
 import { creerApi } from '../js/api.js';
+import { correspond, lHeure, quand, questions } from '../js/mots.js';
+import { mettreEnPage } from '../js/patch.js';
 import { MODULES } from '../modules/index.js';
 import { MODULES as SERVEUR } from '../../api/src/coulisses/modules/index.mts';
 
 const racine = new URL('..', import.meta.url).pathname;
-const m = (id, ordre, x = {}) => ({ id, contrat: 1, titre: id.slice(0, 14), ordre, charger: async () => ({}), ...x });
+const m = (id, ordre, x = {}) => ({ id, contrat: 2, titre: id, place: 'etage', ordre, charger: async () => ({}), ...x });
 
-test('registre : un module mal écrit ou en double est écarté, les autres restent', () => {
+test('registre : un module mal écrit, en double ou à une place prise est écarté, les autres restent', () => {
   const signales = [];
-  const r = choisir([m('b', 2).id && m('bb', 2), { id: 'MAUVAIS' }, null, m('aa', 1), m('aa', 9), m('cc', 3, { contrat: 2 }), m('dd', 4, { charger: 'x' })], ['aa', 'bb', 'cc', 'dd'], (id) => signales.push(id));
-  assert.deepEqual(r.map((x) => x.id), ['aa', 'bb']); assert.equal(signales.length, 5);
+  const r = choisir([m('bb', 2), { id: 'MAUVAIS' }, null, m('aa', 1), m('aa', 9), m('cc', 3, { contrat: 1 }), m('dd', 4, { place: 'ailleurs' }), m('ee', 5, { place: 'coin' }), m('ff', 6, { place: 'coin' })], ['aa', 'bb', 'cc', 'dd', 'ee', 'ff'], (id) => signales.push(id));
+  assert.deepEqual(r.map((x) => x.id), ['aa', 'bb', 'ee']); assert.equal(signales.length, 6);
 });
-test('registre : le serveur décide de ce qui est ouvert', () => { assert.deepEqual(choisir([m('aa', 1), m('bb', 2)], ['bb']).map((x) => x.id), ['bb']); });
-test('registre : vingt modules tiennent dans la barre, sans en perdre un', () => {
-  const tous = Array.from({ length: 20 }, (_, i) => m(`m${'abcdefghijklmnopqrst'[i]}`, i)), r = ranger(tous);
-  assert.equal(r.barre.length, PLACES - 1); assert.deepEqual([...r.barre, ...r.plus], tous);
-  assert.equal(ranger(tous.slice(0, PLACES)).plus.length, 0);
+test('registre : le serveur décide de ce qui est ouvert, et vingt rangées tiennent', () => {
+  assert.deepEqual(choisir([m('aa', 1), m('bb', 2)], ['bb']).map((x) => x.id), ['bb']);
+  const vingt = Array.from({ length: 20 }, (_, i) => m(`m${'abcdefghijklmnopqrst'[i]}`, i)); assert.equal(choisir(vingt, vingt.map((x) => x.id)).length, 20);
 });
-
-test('registre : le bouton permanent ne prend la place d’aucun onglet', () => {
-  const r = ranger([m('aa', 1), m('bb', 2, { place: 'toujours' }), m('cc', 3)]);
-  assert.equal(r.toujours.id, 'bb'); assert.deepEqual(r.barre.map((x) => x.id), ['aa', 'cc']);
-});
-
-test('contrat : chaque écran a son serveur, et l’inverse', () => {
+test('contrat : chaque écran a son serveur, et ne lit que ce qu’il déclare', () => {
   assert.deepEqual(MODULES.map((x) => x.id).sort(), SERVEUR.map((x) => x.id).sort());
   assert.equal(choisir(MODULES, MODULES.map((x) => x.id)).length, MODULES.length);
-  for (const x of MODULES) assert.ok(existsSync(join(racine, 'modules', x.id, 'module.js')), `le dossier de ${x.id} porte son nom`);
+  for (const x of MODULES) { assert.ok(existsSync(join(racine, 'modules', x.id, 'vue.js'))); for (const l of x.lit ?? []) assert.ok(MODULES.some((y) => y.id === l)); }
 });
-
 const dossiers = readdirSync(join(racine, 'modules')).filter((d) => statSync(join(racine, 'modules', d)).isDirectory());
 test('isolement : un module ne touche ni à la page, ni à un autre module, ni au réseau directement', () => {
   for (const d of dossiers) for (const f of readdirSync(join(racine, 'modules', d)).filter((n) => n.endsWith('.js'))) {
-    const code = readFileSync(join(racine, 'modules', d, f), 'utf8').replace(/\/\/.*$/gm, '');
-    for (const interdit of [/\bdocument\.(body|head|querySelector|getElementById)/, /\blocalStorage\b/, /\bfetch\(/, /innerHTML/, /\bindexedDB\b/]) assert.doesNotMatch(code, interdit, `${d}/${f}`);
-    for (const [, chemin] of code.matchAll(/from '([^']+)'/g)) assert.ok(/^\.\.\/\.\.\/js\//.test(chemin) || /^\.\/[\w-]+\.js$/.test(chemin), `${d}/${f} importe ${chemin}`);
+    const code = readFileSync(join(racine, 'modules', d, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    for (const interdit of [/\bdocument\.(body|head|querySelector|getElementById)/, /\blocalStorage\b/, /\bfetch\(/, /innerHTML/, /\bindexedDB\b/, /setAttribute\('style'/, /style:\s*'/]) assert.doesNotMatch(code, interdit, `${d}/${f}`);
+    for (const [, chemin] of code.matchAll(/from '([^']+)'/g)) assert.ok(/^\.\.\/\.\.\/js\//.test(chemin), `${d}/${f} importe ${chemin}`);
   }
 });
-test('isolement : le style d’un module ne sort pas de chez lui', () => {
-  for (const d of dossiers) {
-    const f = join(racine, 'modules', d, 'style.css'); if (!existsSync(f)) continue;
-    const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const [, avant] of css.matchAll(/([^{}]+)\{/g)) { const s = avant.trim(); if (s.startsWith('@media')) continue; for (const un of s.split(',')) assert.ok(un.trim().startsWith(`.m-${d}`), `${d} : « ${un.trim()} »`); }
-  }
-});
+test('patch : l’administration et le téléphone découpent avec exactement les mêmes règles', () => { assert.equal(readFileSync(join(racine, 'js/patch.js'), 'utf8'), readFileSync(join(racine, '../admin/js/patch.js'), 'utf8')); });
 test('page : aucun script ni style intégré, jamais référencée', () => {
   const html = readFileSync(join(racine, 'index.html'), 'utf8');
   assert.doesNotMatch(html, /<style|style=|\son\w+=|<script(?![^>]*src=)/); assert.match(html, /noindex/);
@@ -56,7 +43,12 @@ test('réseau : une panne donne une phrase, pas un code', async () => {
   await assert.rejects(creerApi('https://x', async () => { throw new TypeError('x'); })('GET', '/moi'), (e) => e.statut === 0 && /réseau/.test(e.message));
   await assert.rejects(creerApi('https://x', async () => new Response('<html>', { status: 502 }))('GET', '/moi'), (e) => e.statut === 502 && e.message.length > 10);
 });
-test('recherche : accents, majuscules et milieu du nom', async () => {
-  const { correspond } = await import('../js/mots.js');
-  assert.ok(correspond('Élan & Fils', 'elan')); assert.ok(correspond('Le Petit Atelier', 'atel')); assert.ok(correspond('Maison Verne', '')); assert.ok(!correspond('Maison Verne', 'no'));
+test('recherche : accents, majuscules et milieu du nom', () => { assert.ok(correspond('Élan & Fils', 'elan')); assert.ok(correspond('Le Petit Atelier', 'atel')); assert.ok(correspond('Maison Verne', '')); assert.ok(!correspond('Maison Verne', 'no')); });
+test('dates : à l’heure de Paris, minuit et changement d’heure compris', () => {
+  const n = new Date('2027-01-12T22:30:00Z'); // 23 h 30 à Paris
+  assert.equal(quand('2027-01-12T23:30:00Z', n), 'Demain, 0\u00a0h\u00a030'); assert.equal(quand('2027-01-15T13:00:00Z', n), 'Vendredi, 14\u00a0h'); assert.equal(quand('2027-02-01T13:00:00Z', n), 'Le 1er février, 14\u00a0h'); assert.equal(lHeure('2027-07-01T12:05:00Z'), '14\u00a0h\u00a005');
+});
+test('questions et mise en page : un texte tapé suffit', () => {
+  assert.deepEqual(questions('1. Pourquoi nous ?\nPour le projet.\nEt l’équipe.\n\nParlez-moi de vous.'), [{ question: 'Pourquoi nous ?', reponse: 'Pour le projet. Et l’équipe.' }, { question: 'Parlez-moi de vous.', reponse: '' }]);
+  assert.deepEqual(mettreEnPage('Lina Exemple\nAlternance dès mars\n\nExpériences\n- Collecte\n- Accueil\n\nFormation :\nTroisième année.').map((x) => x[0]), ['nom', 'sous', 'titre', 'point', 'point', 'titre', 'ligne']);
 });

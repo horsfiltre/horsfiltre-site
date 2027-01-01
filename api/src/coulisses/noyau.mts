@@ -20,10 +20,15 @@ export type ContexteModule = {
   rayon: Rayon; autre: (module: string) => Pick<Rayon, 'lire' | 'lister'>;
   requete: Record<string, string | undefined>; corps: () => unknown;
 };
+export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
 export type ModuleServeur = {
   id: string; etat: 'ouvert' | 'essai' | 'ferme'; lit?: readonly string[];
   /** Le chemin est celui qui suit le nom du module : `''` ou `/quelque-chose`. */
-  routes: Record<string, (c: ContexteModule) => Promise<unknown>>;
+  routes: RoutesModule;
+  /** Les gestes de l'équipe sur le dossier de ce candidat, servis par l'administration seulement. */
+  equipe?: RoutesModule;
+  /** Ce qui attend l'équipe dans ce dossier, en quelques mots. L'administration rassemble, chaque module répond pour lui. */
+  aFaire?: (c: ContexteModule) => Promise<string[]>;
 };
 export class RefusModule extends Error { readonly statut: number; readonly code: string; constructor(statut: number, code: string, message: string) { super(message); this.statut = statut; this.code = code; } }
 
@@ -58,6 +63,36 @@ async function qui(c: Contexte, d: DependancesCoulisses): Promise<Connecte | und
   return { candidat: f.valeur, jeton: jeton!, acces: s.acces && Date.parse(s.acces.jusqua) > c.maintenant.getTime() ? s.acces.jeton : undefined };
 }
 
+/** Ce qu'un module reçoit : le rayon de ce candidat, la lecture de ce qu'il a déclaré, et rien d'autre. */
+const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur, corps: unknown): Promise<ContexteModule> => ({
+  candidat: Object.freeze({ id: candidat.id, prenom: candidat.prenom, recherche: candidat.recherche, premiereVisite: candidat.premiereVisite }),
+  accompagnant: await c.deps.prenomDe(candidat.accompagnantId), maintenant: c.maintenant, rayon: rayon(d.magasin, candidat.id, m.id),
+  autre(nom) { if (!m.lit?.includes(nom)) throw new Error(`lecture_non_declaree:${m.id}:${nom}`); const { lire, lister } = rayon(d.magasin, candidat.id, nom); return { lire, lister }; },
+  requete: c.req.requete, corps: () => corps,
+});
+
+/** Ce qui attend l'équipe chez un candidat. Un module qui tombe se tait ; les autres répondent. */
+export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<string[]> =>
+  (await Promise.all((d.modules ?? MODULES).filter((m) => m.etat !== 'ferme' && m.aFaire).map(async (m) => {
+    try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {})); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
+  }))).flat();
+
+/** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
+export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string): Promise<Reponse> {
+  const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;
+  if (!m || !faire) return probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.');
+  try {
+    const corps = /^(GET|DELETE) /.test(cle) ? {} : objet(c, CORPS_MODULE);
+    if (estReponse(corps)) return corps;
+    return json(200, await faire(await contexteDe(c, d, candidat, m, corps)) ?? {});
+  } catch (e) {
+    if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
+    if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');
+    c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' });
+    return probleme(503, 'module_indisponible', 'Cette partie se repose un instant. Le reste fonctionne.');
+  }
+}
+
 type Traiter = (c: Contexte, d: DependancesCoulisses) => Promise<Reponse>;
 const route = (methode: string, motif: RegExp, nom: string, traiter: Traiter): Route => ({
   methode, motif, nom: `coulisses_${nom}`, coulisses: true,
@@ -69,7 +104,9 @@ const route = (methode: string, motif: RegExp, nom: string, traiter: Traiter): R
   },
 });
 const connecte = (traiter: (c: Contexte, d: DependancesCoulisses, moi: Connecte) => Promise<Reponse>): Traiter => async (c, d) => { const moi = await qui(c, d); return moi ? traiter(c, d, moi) : SORTIE(); };
-const objet = (c: Contexte): Record<string, unknown> | Reponse => { const r = lireJson(c.req); return r.ok ? (r.valeur && typeof r.valeur === 'object' && !Array.isArray(r.valeur) ? r.valeur as Record<string, unknown> : {}) : r.reponse; };
+/** Un CV ou un patch entier tient dans une requête de module ; partout ailleurs, la petite limite reste. */
+const CORPS_MODULE = 128 * 1024;
+const objet = (c: Contexte, max?: number): Record<string, unknown> | Reponse => { const r = lireJson(c.req, max); return r.ok ? (r.valeur && typeof r.valeur === 'object' && !Array.isArray(r.valeur) ? r.valeur as Record<string, unknown> : {}) : r.reponse; };
 const estReponse = (v: Record<string, unknown> | Reponse): v is Reponse => 'statut' in v && 'corps' in v && 'entetes' in v;
 
 export const ROUTES_COULISSES: Route[] = [
@@ -115,23 +152,6 @@ export const ROUTES_COULISSES: Route[] = [
   }),
   ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, /^\/v1\/coulisses\/m\/([a-z][a-z-]{1,23})(\/[\w/-]{1,80})?$/, 'module', connecte(async (c, d, { candidat }) => {
     const [nom, chemin = ''] = c.parametres, m = visibles(d, candidat.id).find((x) => x.id === nom);
-    const cle = `${methode} ${chemin}`, faire = m && Object.hasOwn(m.routes, cle) ? m.routes[cle] : undefined;
-    if (!m || !faire) return probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.');
-    try {
-      const corps = methode === 'GET' || methode === 'DELETE' ? {} : objet(c);
-      if (estReponse(corps)) return corps;
-      const r = await faire({
-        candidat: Object.freeze({ id: candidat.id, prenom: candidat.prenom, recherche: candidat.recherche, premiereVisite: candidat.premiereVisite }),
-        accompagnant: await c.deps.prenomDe(candidat.accompagnantId), maintenant: c.maintenant, rayon: rayon(d.magasin, candidat.id, m.id),
-        autre(nomAutre) { if (!m.lit?.includes(nomAutre)) throw new Error(`lecture_non_declaree:${m.id}:${nomAutre}`); const { lire, lister } = rayon(d.magasin, candidat.id, nomAutre); return { lire, lister }; },
-        requete: c.req.requete, corps: () => corps,
-      });
-      return json(200, r ?? {});
-    } catch (e) {
-      if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
-      if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');
-      c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' });
-      return probleme(503, 'module_indisponible', 'Cette partie se repose un instant. Le reste fonctionne.');
-    }
+    return executer(c, d, candidat, m, m?.routes, `${methode} ${chemin}`);
   }))),
 ];

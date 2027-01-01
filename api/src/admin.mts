@@ -362,7 +362,7 @@ export const ROUTES_ADMIN: Route[] = [
     const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
     auditer(c, 'a_traiter_consulte');
     return json(200, {
-      genereLe: c.maintenant.toISOString(), prochainLibre,
+      genereLe: c.maintenant.toISOString(), prochainLibre, coulisses: Boolean(c.deps.coulisses),
       choses: choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null })),
     });
   }),

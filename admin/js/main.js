@@ -5,14 +5,15 @@ import { libelleJour } from './paris.js';
 
 const SECTIONS = {
   'a-traiter': () => import('./vues/a-traiter.js'),
+  candidats: () => import('./vues/candidats.js'),
   reservations: () => import('./vues/reservations.js'),
   creneaux: () => import('./vues/creneaux.js'),
   disponibilites: () => import('./vues/disponibilites.js'),
   equipe: () => import('./vues/equipe.js'),
   pilotage: () => import('./vues/pilotage.js'),
 };
-/** Les trois onglets, et les pages que chacun contient. */
-const ONGLETS = { 'a-traiter': ['a-traiter'], agenda: ['reservations', 'creneaux', 'disponibilites', 'equipe'], pilotage: ['pilotage'] };
+/** Les onglets, et les pages que chacun contient. « Candidats » n'apparaît que si Les Coulisses sont ouvertes sur ce serveur. */
+const ONGLETS = { 'a-traiter': ['a-traiter'], candidats: ['candidats'], agenda: ['reservations', 'creneaux', 'disponibilites', 'equipe'], pilotage: ['pilotage'] };
 const $ = (id) => document.getElementById(id);
 
 async function demarrer() {
@@ -65,6 +66,8 @@ async function demarrer() {
       puce.hidden = !n; puce.textContent = n; puce.classList.toggle('urgent', urgent);
       $('onglet-a-traiter').setAttribute('aria-label', n ? `À traiter, ${n}` : 'À traiter');
     },
+    /** Le serveur dit si Les Coulisses existent ici ; l'onglet suit. */
+    coulisses(ouvertes) { $('onglet-candidats').hidden = !ouvertes; $('nav').classList.toggle('quatre', ouvertes); placer(); },
     signaler(e) {
       $('annonces').replaceChildren();
       if (e instanceof ErreurApi && e.statut === 401) { session.reconnecter(); return; }
@@ -79,22 +82,23 @@ async function demarrer() {
     },
     async actualiserConflits() {
       try {
-        const { choses } = await api.get('/v1/admin/a-traiter');
-        ctx.compter(choses.length, choses.some((c) => c.urgent));
+        const { choses, coulisses } = await api.get('/v1/admin/a-traiter');
+        ctx.compter(choses.length, choses.some((c) => c.urgent)); ctx.coulisses(coulisses);
       } catch (e) { ctx.signaler(e); }
     },
   };
 
   let sectionCourante, quitter;
+  function placer() { const visibles = [...$('nav').querySelectorAll('a:not([hidden])')]; $('nav').style.setProperty('--i', Math.max(0, visibles.findIndex((a) => a.hasAttribute('aria-current')))); }
   async function afficher() {
-    const nom = Object.hasOwn(SECTIONS, location.hash.slice(1)) ? location.hash.slice(1) : 'a-traiter';
+    const [demande, detail = ''] = location.hash.slice(1).split('/'), nom = Object.hasOwn(SECTIONS, demande) ? demande : 'a-traiter', adresse = location.hash;
     const onglet = Object.keys(ONGLETS).findIndex((o) => ONGLETS[o].includes(nom));
-    $('nav').style.setProperty('--i', onglet);
     $('sous-nav').hidden = Object.values(ONGLETS)[onglet].length < 2;
     for (const [i, lien] of [...$('nav').querySelectorAll('a')].entries()) { if (i === onglet) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }
     for (const lien of $('sous-nav').querySelectorAll('a')) { if (lien.getAttribute('href') === `#${nom}`) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }
+    if (nom === 'candidats') ctx.coulisses(true); else placer();
     ctx.effacerMessages();
-    sectionCourante = nom;
+    sectionCourante = adresse;
     const contenu = $('contenu');
     quitter?.(); quitter = undefined;
     contenu.className = nom;
@@ -102,16 +106,16 @@ async function demarrer() {
     scrollTo(0, 0);
     try {
       const module = await SECTIONS[nom]();
-      if (sectionCourante !== nom) return;
+      if (sectionCourante !== adresse) return;
       contenu.replaceChildren();
-      const fin = await module.monter(contenu, ctx);
-      if (typeof fin === 'function') { if (sectionCourante === nom) quitter = fin; else fin(); }
+      const fin = await module.monter(contenu, ctx, detail);
+      if (typeof fin === 'function') { if (sectionCourante === adresse) quitter = fin; else fin(); }
     } catch (e) { ctx.signaler(e); }
     contenu.focus({ preventScroll: true });
   }
   addEventListener('hashchange', afficher);
   await afficher();
-  if (sectionCourante !== 'a-traiter') ctx.actualiserConflits();
+  if (!['', '#a-traiter'].includes(sectionCourante)) ctx.actualiserConflits();
 }
 
 demarrer().catch(() => { $('contenu').replaceChildren(h('p', {}, "L'application n'a pas pu démarrer. Rechargez la page.")); });

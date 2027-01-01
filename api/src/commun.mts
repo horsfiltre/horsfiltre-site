@@ -121,12 +121,12 @@ export function enTetesCors(origine: string | undefined, autorisees: readonly st
 export type Contexte = { deps: DependancesHttp; req: Requete; parametres: string[]; maintenant: Date };
 export type Route = { methode: string; motif: RegExp; nom: string; /** Réservée aux membres du groupe des administrateurs. */ admin?: boolean; /** Appelée par les Coulisses, avec un cookie de session. */ coulisses?: boolean; traiter: (c: Contexte) => Promise<Reponse> };
 
-export function lireJson(req: Requete): { ok: true; valeur: unknown } | { ok: false; reponse: Reponse } {
+export function lireJson(req: Requete, max = TAILLE_MAX_CORPS): { ok: true; valeur: unknown } | { ok: false; reponse: Reponse } {
   if (!(req.entetes['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
     return { ok: false, reponse: probleme(415, 'type_non_supporte', 'Le contenu doit être au format JSON.') };
   }
   const corps = req.corps ?? '';
-  if (Buffer.byteLength(corps) > TAILLE_MAX_CORPS) return { ok: false, reponse: probleme(413, 'corps_trop_grand', 'La demande est trop volumineuse.') };
+  if (Buffer.byteLength(corps) > max) return { ok: false, reponse: probleme(413, 'corps_trop_grand', 'La demande est trop volumineuse.') };
   try {
     return { ok: true, valeur: JSON.parse(corps) };
   } catch {

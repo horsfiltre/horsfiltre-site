@@ -63,3 +63,20 @@ export function rangerPatch(texte) {
   // Un titre sans rien dessous reste à l'écran : il devient une phrase de la partie d'avant.
   return parties.reduce((r, p) => { if (p.lignes.length) r.push(p); else if (r.length) r.at(-1).lignes.push({ qui: 'vous', texte: p.titre }); else r.push({ titre: '', lignes: [{ qui: 'vous', texte: p.titre }] }); return r; }, []);
 }
+
+/** Un texte tapé devient une page : un nom, un sous-titre, des parties, des points. */
+export function mettreEnPage(texte) {
+  const lignes = texte.split('\n').map((l) => l.trim().replace(/\*\*/g, '')), r = [];
+  lignes.forEach((l, i) => {
+    if (!l || /^[-_*=]{3,}$/.test(l)) return;
+    const seule = !lignes[i - 1], suivie = Boolean(lignes[i + 1]), courte = l.length <= 46 && !/[.!?,;:…]$/.test(l);
+    if (!r.length) r.push(['nom', l.replace(/^#+\s*/, '')]);
+    else if (r.length === 1 && lignes[i - 1]) r.push(['sous', l]);
+    else if (/^#+\s/.test(l)) r.push(['titre', l.replace(/^#+\s*/, '')]);
+    else if (/^[-•–*]\s+/.test(l)) r.push(['point', l.replace(/^[-•–*]\s+/, '')]);
+    else if (/:$/.test(l) && l.length <= 60) r.push(['titre', l.slice(0, -1).trim()]);
+    else if (seule && suivie && courte) r.push(['titre', l]);
+    else r.push(['ligne', l]);
+  });
+  return r;
+}

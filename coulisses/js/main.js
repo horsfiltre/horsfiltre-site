@@ -1,32 +1,33 @@
 import { h } from './dom.js';
 import { creerApi } from './api.js';
-import { ouvrirPorte } from './porte.js';
+import { creerRideau, ouvrirPorte } from './porte.js';
 import { creerNoyau } from './noyau.js';
 import { memoire, toutOublier } from './gestes.js';
 import { MODULES } from '../modules/index.js';
 
-const $ = (id) => document.getElementById(id), scene = $('scene'), barre = $('barre');
+const $ = (id) => document.getElementById(id), scene = $('scene');
 const annoncer = (t) => { $('annonce').textContent = ''; setTimeout(() => { $('annonce').textContent = t; }, 50); };
-const nuit = (oui) => { document.body.classList.toggle('nuit', oui); document.querySelector('meta[name="theme-color"]').content = oui ? '#0b0c11' : '#F3F2F6'; };
 const souvenir = memoire('noyau');
 
 async function demarrer() {
   const { api: base } = await (await fetch('/config.json')).json(), api = creerApi(base);
   let noyau;
-  const sortir = () => { noyau?.arreter(); noyau = undefined; toutOublier(); nuit(true); entrer(); }; // rien de personnel ne reste sur un appareil qui n'a plus accès
+  const sortir = () => { noyau?.arreter(); noyau = undefined; toutOublier(); scene.replaceChildren(); entrer(); }; // rien de personnel ne reste sur un appareil qui n'a plus accès
   const deconnecter = async () => { try { await api('POST', '/sortie', {}); } catch { /* la porte se ferme quand même ici */ } sortir(); };
-  async function entrer(accueil) {
+  async function entrer(rideau) {
     let moi;
     try { moi = await api('GET', '/moi'); souvenir.ecrire('moi', moi); } catch (e) {
-      if (e.statut === 401) { await ouvrirPorte(scene, { api, annoncer }).then(() => entrer(true)); return; }
+      if (e.statut === 401) { const r = creerRideau(); r.fermer(); await ouvrirPorte(r.seuil, { api, annoncer }); return entrer(r); }
       moi = souvenir.lire('moi'); // sans réseau, on garde la dernière visite
       if (!moi) throw e;
     }
-    nuit(false);
-    if (accueil) history.replaceState(null, '', '/');
-    noyau = creerNoyau({ scene, barre, nuit, api, moi, modules: MODULES, annoncer, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
+    noyau = creerNoyau({ scene, api, moi, modules: MODULES, sortir, deconnecter, signaler: (id, quoi) => console.warn(`[coulisses] ${id} : ${quoi}`) });
     await noyau.demarrer();
+    if (rideau) { await rideau.ouvrir(scene); scene.querySelector('h2')?.focus({ preventScroll: true }); }
   }
+  // Revenir sur la page après une heure : on relit, sans rien déranger.
+  let parti = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) parti = Date.now(); else if (noyau && parti && Date.now() - parti > 60_000) noyau.reprendre().catch(() => {}); });
   await entrer();
   garder().catch(() => {});
 }
@@ -36,9 +37,8 @@ async function garder() {
   const copie = await caches.open('coulisses-1');
   const ranger = async () => Promise.allSettled([...new Set(['/', ...performance.getEntriesByType('resource').map((r) => new URL(r.name)).filter((u) => u.origin === location.origin && !u.pathname.startsWith('/v1/')).map((u) => u.pathname)])].map(async (u) => { if (!(await caches.match(u))) await copie.add(u); }));
   await ranger();
-  addEventListener('hashchange', () => setTimeout(ranger, 4000));
-  setTimeout(ranger, 5000); // le badge arrive après la page
+  setTimeout(ranger, 5000);
 }
 demarrer().catch(() => {
-  scene.replaceChildren(h('section', { class: 'repos' }, h('h1', { tabindex: '-1' }, 'La porte ne s’ouvre pas.'), h('p', { class: 'sous' }, 'Vérifiez votre réseau, puis réessayez.'), h('button', { type: 'button', class: 'principal', onclick: () => location.reload() }, 'Réessayer')));
+  scene.replaceChildren(h('section', { class: 'grandT' }, h('h1', { tabindex: '-1' }, 'Le rideau ne s’ouvre pas.'), h('p', {}, 'Vérifiez votre réseau, puis réessayez.'), h('button', { type: 'button', class: 'plein', onclick: () => location.reload() }, 'Réessayer')));
 });

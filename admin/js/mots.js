@@ -30,7 +30,7 @@ export function phrase(chose, prochainLibre, maintenant = new Date()) {
     case 'injoignable': return 'Nos e-mails ne lui arrivent pas.';
     case 'echange': return Date.parse(r.debut) <= maintenant.getTime() ? 'L’échange est en cours.' : `Échange à ${heureTexte(r.debut)}, ${r.canal === 'whatsapp' ? 'sur WhatsApp' : 'en visio'}.`;
     case 'decision': return 'Échange terminé. À vous de décider.';
-    case 'acces': return 'C’est oui. Son badge l’attend.';
+    case 'acces': return 'C’est oui. Ouvrez-lui Les Coulisses.';
     case 'agenda': return prochainLibre ? `Aucune place avant le ${dateCourte(prochainLibre)}.` : 'Aucune place ouverte.';
     default: return `Nouvelle réservation, ${heureTexte(r.debut)}.`;
   }
