@@ -4,7 +4,7 @@ import { demanderAnnulation } from '../annulation.js';
 import { RECHERCHES, dateCourte, lienWhatsapp, motJour, phrase, titreTableau } from '../mots.js';
 import { heureTexte, libelleJour } from '../paris.js';
 import { messageErreur } from '../api.js';
-import { adresse, depuis, geste, quoiFaire } from '../taches.js';
+import { aUneHeure, adresse, depuis, geste, quoiFaire } from '../taches.js';
 
 /** Au-delà, la suite attend derrière un bouton : on règle d'abord les premières. */
 const LIGNES_MIN = 5, LIGNES_MAX = 8, RELIRE_MS = 60_000, APPUI_MS = 1000;
@@ -168,7 +168,7 @@ export async function monter(el, ctx) {
     };
     const modele = {
       acces,
-      tache: () => { const t = c.tache; return { haut: t.prenom, titre: t.titre ? `${t.titre}. ${quoiFaire(t)}.` : `${quoiFaire(t)}.`, corps: [faits(t.poste && ['Poste', t.poste], [t.quoi === 'entretien' ? 'Le' : 'Depuis', depuis(t)])],
+      tache: () => { const t = c.tache; return { haut: t.prenom, titre: t.titre ? `${t.titre}. ${quoiFaire(t)}.` : `${quoiFaire(t)}.`, corps: [faits(t.poste && ['Poste', t.poste], [aUneHeure(t) ? 'Le' : 'Depuis', depuis(t)])],
         pied: [h('a', { class: 'principal', href: adresse(t.candidatId, t) }, geste(t)), t.candidatureId ? second('Plus tard, dans deux heures', (e) => regler(c, e.currentTarget, null, 'À tout à l’heure', { envoi: () => ctx.api.put(`/v1/admin/candidats/${t.candidatId}/m/candidatures/plus-tard`, { id: t.candidatureId }) })) : null] }; },
       nouvelle: () => ({ haut: 'Nouvelle réservation', titre: `${r.prenom}, ${libelleJour(r.debut)} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [principal('C’est vu', (e) => regler(c, e.currentTarget, { vue: true }, 'Vu')), annuler(r)] }),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { StockageMemoire, empreinteEmail, nouvelIdentifiant } from '../../shared/src/index.mts';
+import { StockageMemoire, empreinteEmail, identifiantCreneau, nouvelIdentifiant } from '../../shared/src/index.mts';
 import { creerGestionnaire } from '../src/http.mts';
 import { MagasinMemoire, ErreurVersion, rayon } from '../src/coulisses/magasin.mts';
 import { MODULES } from '../src/coulisses/modules/index.mts';
@@ -343,4 +343,97 @@ test('administration : chaque module dit ce qui attend l’équipe, et un module
   await m.appel('PUT', `/v1/admin/candidats/${id}/m/candidatures/document`, { id: c.id, quoi: 'patch', texte: 'Bonjour.', version: 0 }, { admin: true });
   await m.appel('PUT', `/v1/admin/candidats/${id}/m/messages/lu`, {}, { admin: true });
   assert.deepEqual(await faire(), []); assert.ok(m.journal.some((e) => e.evenement === 'module_en_echec'));
+});
+
+// ------------------------------------------------------------------------------------------------ les rendez-vous de suivi
+async function agenda() {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m', a = (c: string) => `/v1/admin/candidats/${id}/m/${c}`;
+  // Mercredi 13 : trois créneaux de suite (18 h, 18 h 45, 19 h 30), puis un seul le jeudi.
+  const creneau = (debut: string) => ({ id: identifiantCreneau('ilyas', debut), accompagnantId: 'ilyas', debut, fin: new Date(Date.parse(debut) + 1_800_000).toISOString(), statut: 'libre' as const, origine: 'ponctuel' as const, regleId: null, reservationId: null });
+  const [h1, h2, h3, h4] = ['2027-01-13T17:00:00.000Z', '2027-01-13T17:45:00.000Z', '2027-01-13T18:30:00.000Z', '2027-01-14T17:00:00.000Z'].map(creneau);
+  await m.stockage.ecrireCreneaux([h1!, h2!, h3!, h4!]);
+  const moi = (methode: string, chemin: string, corps?: unknown) => m.appel(methode, `${u}/rendez-vous${chemin}`, corps, { cookie }), eux = (methode: string, chemin: string, corps?: unknown) => m.appel(methode, a(`rendez-vous${chemin}`), corps, { admin: true });
+  const etat = async () => (await Promise.all([h1, h2, h3, h4].map((h) => m.stockage.lireCreneau(h!.id)))).map((c) => (c!.statut === 'libre' ? '.' : 'x')).join('');
+  const aFaire = async () => (await m.appel('GET', `/v1/admin/candidats/${id}/a-faire`, undefined, { admin: true })).json.map((t: any) => t.quoi);
+  const safran = (await m.appel('POST', `${u}/candidatures`, { entreprise: 'Safran', poste: 'P', lien: 'https://exemple.fr/o', etape: 'envoyee' }, { cookie })).json;
+  const dernier = async () => (await moi('GET', '')).json.rendezvous.at(-1);
+  return { ...m, id, cookie, u, a, h: [h1!, h2!, h3!, h4!], moi, eux, etat, aFaire, safran, dernier };
+}
+
+test('rendez-vous : une demi-heure prend un créneau, une répétition en prend deux de suite', async () => {
+  const x = await agenda(), un = (await x.moi('POST', '/heures', { type: 'point' })).json.heures, deux = (await x.moi('POST', '/heures', { type: 'simulation_rh' })).json.heures;
+  assert.deepEqual(un.map((h: any) => h.id), x.h.map((h) => h.id)); assert.deepEqual(deux.map((h: any) => h.id), [x.h[0]!.id, x.h[1]!.id], 'jamais un début sans la suite libre');
+  assert.equal(Date.parse(deux[0].fin) - Date.parse(deux[0].debut), 3_600_000);
+  const r = await x.moi('POST', '', { type: 'simulation_rh', heure: x.h[0]!.id, sujet: 'Me présenter' });
+  assert.equal(r.statut, 200); assert.equal(r.json.etat, 'fixe'); assert.equal(await x.etat(), 'xx..');
+  const v = await x.dernier(); assert.equal(v.prenom, 'Ilyas'); assert.equal(v.lien, 'https://meet.google.com/abc-defg-hij'); assert.ok(!('absent' in v) && !('creneaux' in v) && !('accompagnantId' in v));
+  // Le site public ne propose plus ces heures, et l'agenda de l'équipe dit pour qui elles sont.
+  const ag = (await x.appel('GET', '/v1/admin/creneaux', undefined, { admin: true })); assert.equal(ag.statut, 400);
+  assert.equal((await x.moi('POST', '', { type: 'simulation_rh', heure: x.h[2]!.id })).statut, 409, 'le même rendez-vous deux fois');
+});
+test('rendez-vous : une heure prise entre-temps est refusée, et rien n’est perdu', async () => {
+  const x = await agenda(); await x.stockage.changerStatutCreneau(x.h[1]!.id, 'ferme');
+  assert.equal((await x.moi('POST', '', { type: 'simulation_rh', heure: x.h[0]!.id })).statut, 409); assert.equal(await x.etat(), '.x..');
+  // La fiche ne s'écrit pas : l'heure est rendue.
+  const ecrire = x.magasin.ecrire.bind(x.magasin); x.magasin.ecrire = (async (t: string, c: string, ...r: [unknown, number]) => { if (c.startsWith('rendez-vous#')) throw new Error('panne'); return ecrire(t, c, ...r); }) as never;
+  assert.equal((await x.moi('POST', '', { type: 'point', heure: x.h[3]!.id })).statut, 503); assert.equal(await x.etat(), '.x..');
+});
+test('rendez-vous : déplacer garde l’ancienne heure si la nouvelle n’est plus libre ; annuler la rend', async () => {
+  const x = await agenda(); await x.moi('POST', '', { type: 'simulation_rh', heure: x.h[0]!.id }); let r = await x.dernier();
+  const choix = (await x.moi('POST', '/heures', { id: r.id })).json.heures; assert.deepEqual(choix.map((h: any) => h.id), [x.h[1]!.id], 'se décaler d’un cran est possible');
+  assert.equal((await x.moi('PUT', '/deplacer', { id: r.id, heure: x.h[3]!.id, version: r.version })).statut, 409); assert.equal(await x.etat(), 'xx..');
+  assert.equal((await x.moi('PUT', '/deplacer', { id: r.id, heure: x.h[1]!.id, version: r.version })).statut, 200); assert.equal(await x.etat(), '.xx.');
+  // L'équipe l'a vu pendant ce temps : le candidat peut quand même annuler.
+  r = await x.dernier(); await x.eux('PUT', '/vu', { id: r.id });
+  assert.equal((await x.moi('PUT', '/annuler', { id: r.id, version: r.version })).statut, 200); assert.equal(await x.etat(), '....'); assert.deepEqual(await x.aFaire(), ['offre']);
+});
+test('rendez-vous : trop tard, trop, ou pour une candidature absente, c’est non', async () => {
+  const x = await agenda(); x.avancer(30 * 3_600_000); // 13 janvier, 16 h UTC : le créneau de 17 h est à une heure
+  assert.ok(!(await x.moi('POST', '/heures', { type: 'point' })).json.heures.some((h: any) => h.id === x.h[0]!.id)); assert.equal((await x.moi('POST', '', { type: 'point', heure: x.h[0]!.id })).statut, 409);
+  for (const c of [{ type: 'simulation_technique' }, { type: 'autre' }, {}]) assert.equal((await x.moi('POST', '', c)).statut, 422);
+  assert.equal((await x.moi('POST', '', { type: 'metier', candidatureId: 'X' })).statut, 404);
+  for (const type of ['point', 'premier_cv', 'simulation_rh']) assert.equal((await x.moi('POST', '', { type })).statut, 200);
+  assert.equal((await x.moi('POST', '', { type: 'metier', candidatureId: x.safran.id })).json.code, 'trop_de_rendez_vous');
+});
+test('rendez-vous : quelqu’un du métier se demande, l’équipe propose, il choisit', async () => {
+  const x = await agenda(); assert.equal((await x.moi('POST', '', { type: 'metier', candidatureId: x.safran.id, sujet: 'Le quotidien du poste' })).json.etat, 'demande'); assert.deepEqual(await x.aFaire(), ['demande', 'offre']);
+  let r = await x.dernier(); const avec = { prenom: 'Nora', metier: 'Cheffe de projet', entreprise: 'Thales' }, heures = ['2027-01-15T12:00:00Z', '2027-01-16T12:00:00Z'];
+  assert.equal((await x.eux('PUT', '/proposer', { id: r.id, heures, avec, version: r.version })).statut, 422, 'sans lien, personne ne se retrouve');
+  assert.equal((await x.eux('PUT', '/proposer', { id: r.id, heures: ['2020-01-01T10:00:00Z'], avec, lien: 'https://meet.google.com/x', version: r.version })).statut, 422);
+  assert.equal((await x.eux('PUT', '/proposer', { id: r.id, heures, avec, lien: 'https://meet.google.com/x', version: r.version })).statut, 200);
+  r = await x.dernier(); assert.equal(r.etat, 'propose'); assert.equal(r.prenom, 'Nora'); assert.deepEqual(await x.aFaire(), ['offre']);
+  assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: '2027-01-17T12:00:00.000Z', version: r.version })).statut, 409);
+  assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[1], version: r.version })).statut, 200);
+  r = await x.dernier(); assert.equal(r.debut, '2027-01-16T12:00:00.000Z'); assert.equal(r.minutes, 60); assert.equal((await x.moi('PUT', '/deplacer', { id: r.id, heure: x.h[0]!.id, version: r.version })).json.code, 'sur_mesure');
+  assert.deepEqual(await x.aFaire(), ['offre', 'rendezvous']); await x.eux('PUT', '/vu', { id: r.id }); assert.deepEqual(await x.aFaire(), ['offre']);
+});
+test('rendez-vous : sans heure et avec un entretien proche, c’est urgent ; après, l’équipe dit ce qu’on retient', async () => {
+  const x = await agenda(); await x.appel('PUT', x.a('entretiens'), { candidatureId: x.safran.id, type: 'rh', debut: '2027-01-14T09:00:00Z', questions: 'Q', lieu: '' }, { admin: true });
+  await x.moi('POST', '', { type: 'simulation_rh', candidatureId: x.safran.id }); assert.equal((await x.aFaire())[0], 'urgence');
+  const t = (await x.appel('GET', '/v1/admin/a-traiter', undefined, { admin: true })).json.choses.find((c: any) => c.type === 'tache'); assert.equal(t.urgent, true); assert.equal(t.tache.titre, 'Répétition RH, Safran');
+  let r = await x.dernier(); await x.eux('PUT', '/proposer', { id: r.id, heures: ['2027-01-12T18:00:00Z'], version: r.version }); r = await x.dernier(); assert.equal(r.prenom, 'Ilyas');
+  await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[0], version: r.version }); r = await x.dernier();
+  assert.equal((await x.eux('PUT', '/bilan', { id: r.id, bien: 'Clair', version: r.version })).statut, 409);
+  x.avancer(7 * 3_600_000); assert.equal((await x.aFaire())[0], 'imminent'); x.avancer(3 * 3_600_000); assert.ok((await x.aFaire()).includes('bilan'));
+  assert.equal((await x.eux('PUT', '/bilan', { id: r.id, version: r.version })).statut, 422);
+  await x.eux('PUT', '/bilan', { id: r.id, bien: 'Clair, posé', travailler: 'La fin', faire: 'Relire l’offre\nDeux questions', version: r.version }); r = await x.dernier(); assert.equal(r.bilan.bien, 'Clair, posé'); assert.ok(!(await x.aFaire()).includes('bilan'));
+  assert.equal((await x.moi('PUT', '/retour', { id: r.id, mot: 'Très utile', version: r.version })).statut, 200);
+});
+test('rendez-vous : l’équipe annule en disant pourquoi, et une absence de l’accompagnant se voit', async () => {
+  const x = await agenda(); await x.stockage.changerStatutCreneau(x.h[0]!.id, 'ferme'); x.stockage.creneaux.get(x.h[3]!.id)!.origine = 'regle';
+  await x.moi('POST', '', { type: 'point', heure: x.h[3]!.id }); let r = await x.dernier(); assert.ok((await x.aFaire()).includes('deplacer'), 'une heure qui n’existe plus dans les habitudes');
+  assert.equal((await x.eux('PUT', '/annuler', { id: r.id, version: r.version })).statut, 422); await x.eux('PUT', '/annuler', { id: r.id, mot: 'Je suis souffrant.', version: r.version });
+  r = await x.dernier(); assert.equal(r.etat, 'annule'); assert.equal(r.mot, 'Je suis souffrant.'); assert.equal((await x.stockage.lireCreneau(x.h[3]!.id))!.statut, 'libre');
+});
+test('rendez-vous : un autre candidat ne voit ni ne touche rien', async () => {
+  const x = await agenda(); await x.moi('POST', '', { type: 'point', heure: x.h[0]!.id }); const r = await x.dernier();
+  await x.ouvrir('Sam'); const sam = await x.entrer('sam@exemple.fr');
+  assert.deepEqual((await x.appel('GET', `${x.u}/rendez-vous`, undefined, { cookie: sam })).json.rendezvous, []); assert.equal((await x.appel('PUT', `${x.u}/rendez-vous/annuler`, { id: r.id, version: r.version }, { cookie: sam })).statut, 404);
+  const deux = await Promise.all([x.moi('POST', '', { type: 'premier_cv', heure: x.h[3]!.id }), x.appel('POST', `${x.u}/rendez-vous`, { type: 'point', heure: x.h[3]!.id }, { cookie: sam })]); assert.deepEqual(deux.map((d) => d.statut).sort(), [200, 409]);
+});
+test('rendez-vous : on ne peut pas être à deux endroits à la fois', async () => {
+  const x = await agenda(); await x.moi('POST', '', { type: 'simulation_rh', heure: x.h[0]!.id }); // 18 h à 19 h
+  await x.eux('PUT', '/proposer', { type: 'point', heures: ['2027-01-13T17:50:00Z', '2027-01-13T18:10:00Z'] }); const r = (await x.moi('GET', '')).json.rendezvous.find((y: any) => y.etat === 'propose');
+  assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[0], version: r.version })).statut, 409); assert.equal((await x.moi('PUT', '/choisir', { id: r.id, debut: r.propose[1], version: r.version })).statut, 200);
+  await x.appel('PUT', x.a('entretiens'), { candidatureId: x.safran.id, type: 'rh', debut: '2027-01-14T16:30:00Z', questions: '', lieu: '' }, { admin: true }); assert.equal((await x.moi('POST', '', { type: 'premier_cv', heure: x.h[3]!.id })).statut, 409); assert.equal(await x.etat(), 'xx..');
 });

@@ -72,6 +72,11 @@ export interface Stockage {
   /** Atomique : le nouveau créneau est pris et l'ancien libéré, ou rien ne change. */
   reporter(reservationId: string, nouveauCreneauId: string): Promise<Reservation>;
   changerStatutCreneau(id: string, statut: 'libre' | 'ferme'): Promise<Creneau>;
+  /**
+   * Un rendez-vous des Coulisses prend des créneaux, en rend d'autres, ou les deux à la fois. Atomique : tout, ou rien.
+   * `creneau_indisponible` si l'un des créneaux voulus n'est plus libre.
+   */
+  deplacerCreneaux(occupant: { id: string; candidatId: string }, prendre: readonly string[], rendre: readonly string[]): Promise<void>;
 
   // -------------------------------------------------------------------------------- administration
 
@@ -204,6 +209,13 @@ export class StockageMemoire implements Stockage {
     if (c.statut === 'reserve') throw new ErreurMetier('creneau_indisponible');
     c.statut = statut;
     return { ...c };
+  }
+
+  async deplacerCreneaux(occupant: { id: string; candidatId: string }, prendre: readonly string[], rendre: readonly string[]): Promise<void> {
+    const voulus = prendre.filter((id) => !rendre.includes(id)).map((id) => this.creneaux.get(id) ?? (() => { throw new ErreurMetier('creneau_introuvable'); })());
+    if (voulus.some((c) => c.statut !== 'libre')) throw new ErreurMetier('creneau_indisponible');
+    for (const id of rendre) { const c = this.creneaux.get(id); if (!prendre.includes(id) && c?.reservationId === occupant.id) { c.statut = 'libre'; c.reservationId = null; delete c.candidatId; } }
+    for (const c of voulus) Object.assign(c, { statut: 'reserve', reservationId: occupant.id, candidatId: occupant.candidatId });
   }
 
   async listerAccompagnants(): Promise<Accompagnant[]> {

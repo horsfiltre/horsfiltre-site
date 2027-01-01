@@ -18,6 +18,7 @@ import {
   type Regle,
   type Reservation,
 } from '../../shared/src/index.mts';
+import { Candidats } from './coulisses/candidats.mts';
 import { listerATraiter } from './a-traiter.mts';
 import { tachesDeTous } from './coulisses/administration.mts';
 import { lirePilotage } from './pilotage.mts';
@@ -85,6 +86,7 @@ const vueAbsence = (a: Absence) => ({ id: a.id, accompagnantId: a.accompagnantId
 const vueCreneau = (c: Creneau, maintenant: Date) => ({
   id: c.id, debut: c.debut, fin: c.fin, statut: c.statut !== 'reserve' && Date.parse(c.fin) <= maintenant.getTime() ? 'passe' : c.statut,
   accompagnantId: c.accompagnantId, origine: c.origine, regleId: c.regleId ?? null, reservationId: c.reservationId ?? null,
+  candidatId: c.candidatId ?? null,
 });
 
 const vueReservation = (r: Reservation, maintenant: Date) => ({
@@ -257,7 +259,8 @@ export const ROUTES_ADMIN: Route[] = [
     if (!periode.ok) return periode.reponse;
     const creneaux = await deps.stockage.listerCreneaux(periode.depuis, periode.jusqua);
     creneaux.sort((a, b) => a.debut.localeCompare(b.debut) || a.accompagnantId.localeCompare(b.accompagnantId));
-    return json(200, creneaux.map((x) => vueCreneau(x, maintenant)));
+    const prenoms = deps.coulisses && creneaux.some((x) => x.candidatId) ? new Map((await new Candidats(deps.coulisses.magasin).lister()).map((x) => [x.id, x.prenom])) : new Map<string, string>();
+    return json(200, creneaux.map((x) => ({ ...vueCreneau(x, maintenant), candidat: (x.candidatId && prenoms.get(x.candidatId)) || null })));
   }),
 
   route('POST', chemin('creneaux'), 'admin_creer_creneau', async (c) => {
@@ -366,7 +369,7 @@ export const ROUTES_ADMIN: Route[] = [
     const taches = c.deps.coulisses ? await tachesDeTous(c, c.deps.coulisses) : [], reservations = choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null }));
     return json(200, {
       genereLe: c.maintenant.toISOString(), prochainLibre, coulisses: Boolean(c.deps.coulisses),
-      choses: [...reservations.filter((x) => x.urgent), ...taches.map((tache) => ({ type: 'tache', urgent: tache.quoi === 'bloque', reservation: null, accompagnant: null, tache })), ...reservations.filter((x) => !x.urgent)],
+      choses: [...reservations.filter((x) => x.urgent), ...taches.map((tache) => ({ type: 'tache', urgent: ['imminent', 'bloque', 'urgence'].includes(tache.quoi), reservation: null, accompagnant: null, tache })), ...reservations.filter((x) => !x.urgent)],
     });
   }),
 

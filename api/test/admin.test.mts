@@ -293,7 +293,7 @@ test('créneaux : la période est obligatoire, bornée à 92 jours, et un créne
   assert.equal(ok.statut, 200);
   const liste = m.lire(ok);
   assert.ok(liste.length > 0);
-  assert.deepEqual(Object.keys(liste[0]).sort(), ['accompagnantId', 'debut', 'fin', 'id', 'origine', 'regleId', 'reservationId', 'statut']);
+  assert.deepEqual(Object.keys(liste[0]).sort(), ['accompagnantId', 'candidat', 'candidatId', 'debut', 'fin', 'id', 'origine', 'regleId', 'reservationId', 'statut']);
   // Une semaine plus tard, les créneaux du 17 novembre sont passés ; ceux qui portent une réservation restent « reserve ».
   const pris = m.creneauxDe('ilyas')[0]!;
   await m.reserver(pris);

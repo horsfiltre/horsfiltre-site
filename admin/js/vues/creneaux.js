@@ -28,7 +28,7 @@ export async function monter(el, ctx) {
       h('span', { class: 'titre' }, `${heureTexte(c.debut)} à ${heureTexte(c.fin)}`), h('span', {}, prenomDe(c.accompagnantId)),
       h('span', { class: `badge ${c.statut}` }, STATUTS[c.statut] ?? c.statut),
       c.origine === 'ponctuel' ? h('span', { class: 'discret' }, 'ajouté à la main') : null,
-      c.statut === 'reserve' ? h('span', { class: 'discret' }, "voir « Échanges » pour l'annuler") : null,
+      c.statut !== 'reserve' ? null : c.candidatId ? h('a', { class: 'lien', href: `#candidats/${c.candidatId}/rendez-vous` }, c.candidat ?? 'Un candidat') : h('span', { class: 'discret' }, "voir « Échanges » pour l'annuler"),
       action));
   }
 

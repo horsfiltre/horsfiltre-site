@@ -69,6 +69,27 @@ export function definirContrat(fabrique: Fabrique): void {
     } finally { await fin(); }
   });
 
+  dans('rendez-vous des Coulisses : deux créneaux pris ensemble, déplacés, rendus, tout ou rien', async () => {
+    const { stockage, creneaux, reservation, fin } = await decor(4);
+    try {
+      const ids = creneaux.map((c) => c.id), a = { id: nouvelIdentifiant(), candidatId: 'CAND-A' }, b = { id: nouvelIdentifiant(), candidatId: 'CAND-B' };
+      const etat = async () => (await Promise.all(ids.map((id) => stockage.lireCreneau(id)))).map((c) => (c!.statut === 'libre' ? '.' : c!.reservationId === a.id ? 'a' : 'x')).join('');
+      await stockage.deplacerCreneaux(a, [ids[0]!, ids[1]!], []);
+      assert.equal(await etat(), 'aa..'); assert.equal((await stockage.lireCreneau(ids[0]!))!.candidatId, 'CAND-A');
+      assert.equal(await code(stockage.deplacerCreneaux(b, [ids[1]!, ids[2]!], [])), 'creneau_indisponible');
+      assert.equal(await etat(), 'aa..', 'un seul créneau pris : l’autre reste libre');
+      await stockage.deplacerCreneaux(a, [ids[1]!, ids[2]!], [ids[0]!, ids[1]!]);
+      assert.equal(await etat(), '.aa.', 'se décaler d’un cran garde le créneau commun');
+      await stockage.reserver(ids[3]!, reservation(creneaux[3]!));
+      assert.equal(await code(stockage.deplacerCreneaux(a, [ids[3]!], [ids[1]!, ids[2]!])), 'creneau_indisponible');
+      assert.equal(await etat(), '.aax', 'un déplacement refusé ne rend rien');
+      const course = await Promise.all([code(stockage.deplacerCreneaux(b, [ids[0]!], [])), code(stockage.reserver(ids[0]!, reservation(creneaux[0]!)))]);
+      assert.deepEqual(course.sort(), ['aucune erreur', 'creneau_indisponible']);
+      await stockage.deplacerCreneaux(a, [], [ids[1]!, ids[2]!]);
+      assert.equal(await etat(), 'x..x'); assert.equal((await stockage.lireCreneau(ids[1]!))!.candidatId, undefined);
+    } finally { await fin(); }
+  });
+
   dans('réécrire un créneau ne l’écrase jamais', async () => {
     const { stockage, creneaux, reservation, fin } = await decor(2);
     try {

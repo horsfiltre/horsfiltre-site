@@ -1,10 +1,10 @@
 // Les candidats : ce qui vous reste à écrire pour chacun, et tout son dossier.
 import { h, champ } from '../dom.js';
 import { RECHERCHES } from '../mots.js';
-import { dateParis, heureParis, heureTexte, instantParis, libelleCourt } from '../paris.js';
+import { ajouterJours, dateParis, heureParis, heureTexte, instantParis, libelleCourt } from '../paris.js';
 import { messageErreur } from '../api.js';
 import { atelier } from '../atelier.js';
-import { adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js';
+import { ORDRE, adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js';
 import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
 
@@ -16,7 +16,7 @@ const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
 const venue = (c) => (c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
 
 /** `#candidats` : la liste. `#candidats/<candidat>` : sa fiche. `#candidats/<candidat>/<offre>` : une de ses offres. */
-export const monter = (el, ctx, detail) => { const [id, quoi] = detail.split('/'), partie = ['messages', 'cv'].includes(quoi); return id ? dossier(el, ctx, id, partie ? undefined : quoi, partie ? quoi : undefined) : liste(el, ctx); };
+export const monter = (el, ctx, detail) => { const [id, quoi, precis] = detail.split('/'), partie = ['messages', 'cv', 'rendez-vous'].includes(quoi); return id ? dossier(el, ctx, id, partie ? undefined : quoi, partie ? quoi : undefined, precis) : liste(el, ctx); };
 
 async function liste(el, ctx) {
   const tous = await ctx.api.get('/v1/admin/candidats'), n = tous.filter((c) => c.aFaire.length).length;
@@ -27,36 +27,39 @@ async function liste(el, ctx) {
   el.append(h('div', { class: 'personnes' }, tous.map((c) => { const [t, ...reste] = c.aFaire; return h('a', { class: `personne${t ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, t ? `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}${reste.length ? `, et ${reste.length === 1 ? 'une autre chose' : `${reste.length}\u00a0autres`}` : ''}` : venue(c))); })));
 }
 
-async function dossier(el, ctx, id, offre, partie) {
+async function dossier(el, ctx, id, offre, partie, precis) {
   const base = `/v1/admin/candidats/${encodeURIComponent(id)}`, m = (module, chemin = '') => `${base}/m/${module}${chemin}`;
   const c = (await ctx.api.get('/v1/admin/candidats')).find((x) => x.id === id);
   if (!c) { el.append(h('h2', { class: 'grand centre' }, 'Ce dossier n’existe plus.'), h('p', { class: 'centre' }, h('a', { class: 'lien', href: '#candidats' }, 'Revenir aux candidats'))); return undefined; }
   let d = {};
-  const blocs = { ecrire: h('section', { class: 'offres-c' }), cv: h('section', { class: 'bloc' }), entretiens: h('section', { class: 'bloc' }), messages: h('section', { class: 'bloc' }), bloquait: h('section', { class: 'bloc' }), argent: h('section', { class: 'bloc' }), acces: h('section', { class: 'bloc' }) };
+  const blocs = { ecrire: h('section', { class: 'offres-c' }), cv: h('section', { class: 'bloc' }), entretiens: h('section', { class: 'bloc' }), 'rendez-vous': h('section', { class: 'bloc' }), messages: h('section', { class: 'bloc' }), bloquait: h('section', { class: 'bloc' }), argent: h('section', { class: 'bloc' }), acces: h('section', { class: 'bloc' }) };
   if (offre) { blocs.ecrire.className = 'offre-o'; el.append(h('div', { class: 'haut-o' }, h('a', { class: 'lien retour vers-fiche', href: `#candidats/${id}`, 'aria-label': `${c.prenom}, retour à sa fiche` }, c.prenom), blocs.nav = h('div', { class: 'nav-o' })), blocs.ecrire); } else el.append(h('a', { class: 'lien retour', href: '#candidats' }, 'Tous les candidats'), h('h2', { class: 'grand centre' }, c.prenom), h('p', { class: 'sous centre' }, `${RECHERCHES[c.recherche] ?? c.recherche}. ${venue(c)}.`), blocs.ecrire,
-    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)));
+    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs['rendez-vous'], blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)));
 
   const essayer = async (bouton, faire, fait) => { bouton.disabled = true; try { await faire(); if (fait) ctx.annoncer(fait); } catch (e) { ctx.signaler(e); } finally { bouton.disabled = false; } };
   const ligne = (nom, sous, geste, manque) => h('button', { type: 'button', class: `rangee-d${manque ? ' manque' : ''}`, onclick: geste }, h('b', {}, nom), h('span', {}, sous));
   const ajouter = (texte, geste) => h('button', { type: 'button', class: 'lien plus-d', onclick: geste }, texte);
   /** Une petite fenêtre avec des champs ; elle garde ce qui est tapé si le serveur refuse. */
   function demander(titre, champs, bouton, envoyer) {
-    const erreur = h('p', { class: 'fiche-erreur', role: 'alert' }), ok = h('button', { class: 'principal' }, bouton);
+    const erreur = h('p', { class: 'fiche-erreur', role: 'alert' }), ok = h('button', { class: 'principal', hidden: !bouton }, bouton);
     const fermer = ctx.dialogue(titre, h('form', { class: 'saisie', novalidate: true, onsubmit: async (e) => { e.preventDefault(); ok.disabled = true; erreur.textContent = ''; try { await envoyer(); fermer(); } catch (x) { erreur.textContent = messageErreur(x); } finally { ok.disabled = false; } } }, champs, erreur, ok, h('button', { type: 'button', class: 'lien', onclick: () => fermer() }, 'Fermer')));
   }
 
   // -------------------------------------------------------------------------------- les candidatures
   let combien = null;
   async function lireCandidatures() {
-    Object.assign(d, await ctx.api.get(m('candidatures')));
+    const [r, tout] = await Promise.all([ctx.api.get(m('candidatures')), offre ? [] : ctx.api.get(`${base}/a-faire`)]);
+    Object.assign(d, r, { autres: tout.filter((t) => !t.candidatureId) });
     if (offre) montrerOffre(); else montrerListe();
     // Une chose vient d'être réglée, ou repoussée : le nombre sur « À traiter » suit.
-    const n = d.taches.filter((t) => !t.jusqua).length; if (combien !== null && combien !== n) ctx.actualiserConflits(); combien = n;
+    const n = d.taches.filter((t) => !t.jusqua).length + d.autres.length; if (combien !== null && combien !== n) ctx.actualiserConflits(); combien = n;
   }
   const cvDe = (x) => d.cv.offres?.find((v) => v.candidatureId === x.id), tacheDe = (x) => d.taches.find((t) => t.candidatureId === x.id), aTitre = (t) => (t.jusqua ? `Revient à ${heureTexte(t.jusqua)}` : depuis(t));
   const plusTard = (t) => h('button', { type: 'button', class: 'tard', onclick: (e) => essayer(e.currentTarget, async () => { await ctx.api.put(m('candidatures', '/plus-tard'), { id: t.candidatureId }); await lireCandidatures(); }, 'Elle revient dans deux heures.') }, 'Plus tard');
   /** Le bouton d'une chose à faire ouvre directement l'écran où elle se règle. */
   function agir(t) {
+    if (t.rendezVousId) return ouvrirRdv(d.rendezvous.find((r) => r.id === t.rendezVousId));
+    if (!t.candidatureId) { blocs[t.quoi === 'message' ? 'messages' : 'cv'].scrollIntoView({ block: 'start', behavior: 'smooth' }); return undefined; }
     const x = d.candidatures.find((y) => y.id === t.candidatureId);
     if (['bloque', 'relire', 'feu_vert'].includes(t.quoi)) return ouvrirCvDe(x);
     if (t.quoi === 'offre') return ouvrirOffre(x);
@@ -67,8 +70,8 @@ async function dossier(el, ctx, id, offre, partie) {
   // Sa fiche : la chose la plus pressée en grand, puis une ligne par offre, rangées par « chez qui est la balle ? ».
   let vue = null, cherche = '', toutes = false;
   function montrerListe() {
-    const [t, ...suite] = d.taches.filter((y) => !y.jusqua), ou = Object.groupBy ? Object.groupBy(d.candidatures, (x) => chezQui(x, tacheDe(x), cvDe(x))) : d.candidatures.reduce((r, x) => { (r[chezQui(x, tacheDe(x), cvDe(x))] ??= []).push(x); return r; }, {});
-    const rangs = new Map(d.taches.map((y, i) => [y.candidatureId, i + (y.jusqua ? 1000 : 0)])), vous = (ou.vous ?? []).sort((a, b) => rangs.get(a.id) - rangs.get(b.id)).filter((x) => x.id !== t?.candidatureId);
+    const [t, ...suite] = [...d.taches.filter((y) => !y.jusqua), ...d.autres].sort((a, b) => ORDRE.indexOf(a.quoi) - ORDRE.indexOf(b.quoi) || a.depuis.localeCompare(b.depuis)), ou = Object.groupBy ? Object.groupBy(d.candidatures, (x) => chezQui(x, tacheDe(x), cvDe(x))) : d.candidatures.reduce((r, x) => { (r[chezQui(x, tacheDe(x), cvDe(x))] ??= []).push(x); return r; }, {});
+    const rangs = new Map(d.taches.map((y, i) => [y.candidatureId, i + (y.jusqua ? 1000 : 0)])), vous = (ou.vous ?? []).sort((a, b) => rangs.get(a.id) - rangs.get(b.id)).filter((x) => !t?.candidatureId || x.id !== t.candidatureId);
     const listes = [['vous', 'À vous', vous], ['candidat', `Chez ${c.prenom}`, ou.candidat ?? []], ['eux', 'Chez eux', ou.eux ?? []], ['fini', 'Finies', ou.fini ?? []]].filter(([k, , l]) => l.length || k !== 'fini');
     if (!listes.some(([k, , l]) => k === vue && l.length)) vue = (listes.find(([, , l]) => l.length) ?? listes[0])[0];
     const sous = (x) => { const y = tacheDe(x), v = cvDe(x); return y ? quoiFaire(y) : v?.proposee ? 'Doit confirmer votre correction' : x.etape === 'a_relire' ? 'Prépare son CV' : x.etape === 'prete' ? 'Doit envoyer sa candidature' : ETAPES[x.etape]; };
@@ -81,7 +84,7 @@ async function dossier(el, ctx, id, offre, partie) {
       lignes.replaceChildren(...l.slice(0, n).map(rang), ...(l.length ? [] : [h('p', { class: 'discret' }, q ? 'Aucune entreprise à ce nom.' : vue === 'vous' && t ? 'Rien d’autre ne vous attend.' : 'Rien ici.')])); plus.hidden = n >= l.length; plus.textContent = `Voir les ${l.length - n} autres`;
     };
     const champCherche = d.candidatures.length > 6 ? h('input', { class: 'cherche-o', type: 'search', placeholder: 'Chercher une entreprise', 'aria-label': 'Chercher une entreprise', autocomplete: 'off', value: cherche, oninput: (e) => { cherche = e.target.value; remplir(); } }) : null;
-    blocs.ecrire.replaceChildren(...[t ? h('div', { class: `pile n${Math.min(suite.length, 2)}` }, h('section', { class: 'pressee' }, h('small', {}, `${suite.length ? `1 sur ${suite.length + 1}, ` : ''}${depuis(t)}`), h('h3', {}, t.titre), h('p', {}, `${quoiFaire(t)}. ${t.poste ?? ''}`), h('button', { type: 'button', class: 'clair', onclick: () => agir(t) }, geste(t)), plusTard(t))) : h('p', { class: 'rien-o' }, d.candidatures.length ? `Rien ne vous attend chez ${c.prenom}.` : `${c.prenom} n’a pas encore ajouté d’offre.`),
+    blocs.ecrire.replaceChildren(...[t ? h('div', { class: `pile n${Math.min(suite.length, 2)}` }, h('section', { class: 'pressee' }, h('small', {}, `${suite.length ? `1 sur ${suite.length + 1}, ` : ''}${depuis(t)}`), h('h3', {}, t.titre ?? 'Un message'), h('p', {}, `${quoiFaire(t)}. ${t.poste ?? ''}`), h('button', { type: 'button', class: 'clair', onclick: () => agir(t) }, geste(t)), t.candidatureId ? plusTard(t) : null)) : h('p', { class: 'rien-o' }, d.candidatures.length ? `Rien ne vous attend chez ${c.prenom}.` : `${c.prenom} n’a pas encore ajouté d’offre.`),
       d.candidatures.length ? h('div', { class: 'bloc offres-b' }, champCherche, onglets, lignes, plus) : null, ajouterCandidature()].filter(Boolean)); remplir();
     if (t && montree && montree !== `${t.candidatureId}:${t.quoi}` && !matchMedia('(prefers-reduced-motion: reduce)').matches) blocs.ecrire.querySelector('.pressee').animate([{ transform: 'translateY(26px) scale(.94)', opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.16,1,.3,1)' });
     montree = t ? `${t.candidatureId}:${t.quoi}` : '';
@@ -178,6 +181,49 @@ async function dossier(el, ctx, id, offre, partie) {
     });
   }
 
+  // -------------------------------------------------------------------------------- les rendez-vous
+  const RDV = { point: 'Un point', premier_cv: 'Premier CV', codes: 'Les codes du technique', simulation_rh: 'Répétition RH', simulation_technique: 'Répétition technique', metier: 'Quelqu’un du métier', negociation: 'Négocier' };
+  const nomRdv = (r) => [RDV[r.type], r.entreprise].filter(Boolean).join(', '), aVenir = (r) => r.etat === 'fixe' && !r.fini;
+  const ditRdv = (r) => (r.etat === 'demande' ? 'Attend des heures' : r.etat === 'propose' ? `${c.prenom} doit choisir une heure` : r.etat === 'sans_personne' ? 'Une répétition lui est proposée' : r.etat === 'annule' ? 'Annulé' : aVenir(r) ? `${quand(r.debut)}${r.avec ? `, avec ${r.avec.prenom}` : ''}` : r.absent ? `${quand(r.debut)}. Absent` : r.bilan ? `${quand(r.debut)}. C’est écrit` : `${quand(r.debut)}. À raconter`);
+  const apresRdv = () => Promise.all([lireRdv(), lireCandidatures()]);
+  async function lireRdv() {
+    d.rendezvous = (await ctx.api.get(m('rendez-vous'))).rendezvous;
+    const l = d.rendezvous.filter((r) => r.etat !== 'annule'), devant = l.filter((r) => !r.fini), derriere = l.filter((r) => r.fini).reverse();
+    blocs['rendez-vous'].replaceChildren(h('h3', {}, 'Ses rendez-vous.'), h('div', { class: 'liste-d' }, [...devant, ...derriere].map((r) => ligne(nomRdv(r), ditRdv(r), () => ouvrirRdv(r), r.etat === 'demande' || (r.fini && !r.bilan && !r.absent)))), ajouter('Lui proposer un rendez-vous', () => proposer()));
+  }
+  const heureCh = (nom, iso) => { const jour = h('input', { type: 'date', value: iso ? dateParis(new Date(iso)) : '', 'aria-label': `${nom}, le jour` }), heure = h('input', { type: 'time', step: '300', value: iso ? heureParis(iso) : '18:00', 'aria-label': `${nom}, l’heure` }); return { el: h('div', { class: 'deux-c' }, jour, heure), lire: () => (jour.value && heure.value ? new Date(instantParis(jour.value, heure.value)).toISOString() : null) }; };
+  /** Des heures hors agenda : pour une demande, ou à votre initiative. */
+  function proposer(r) {
+    const type = h('select', {}, Object.entries(RDV).map(([k, n]) => h('option', { value: k }, n))), qui = h('select', {}, h('option', { value: '' }, 'Aucune en particulier'), d.candidatures.map((x) => h('option', { value: x.id }, x.entreprise)));
+    const heures = [], lieu = h('div', { class: 'heures-d' }), encore = ajouter('Ajouter une autre heure', () => plusUne());
+    // Un champ de date vide n'affiche rien sur iPhone : on part de demain, et on n'ajoute une ligne que si on la veut.
+    const plusUne = (iso) => { const x = heureCh(`Heure ${heures.length + 1}`, iso ?? heures.at(-1)?.lire() ?? new Date(instantParis(ajouterJours(dateParis(new Date()), 1), '18:00')).toISOString()); heures.push(x); lieu.append(x.el); encore.hidden = heures.length >= 6; };
+    (r?.propose?.length ? r.propose : [undefined]).forEach((x) => plusUne(x)); const t = (x, max, ph) => h('input', { value: x ?? '', maxlength: max, placeholder: ph, autocomplete: 'off' });
+    const prenom = t(r?.avec?.prenom, '40', 'Nora'), metier = t(r?.avec?.metier, '80', 'Cheffe de projet'), chez = t(r?.avec?.entreprise, '80', 'Facultatif'), lien = t(r?.avec ? r.lien : '', '800', 'https://meet.google.com/…'), mot = t(r?.mot, '400', 'Facultatif');
+    const personne = h('div', { class: 'saisie' }, champ('Son prénom', prenom), champ('Son métier', metier), champ('Son entreprise', chez), champ('Le lien de la visio', lien)), suivre = () => { personne.hidden = (r?.type ?? type.value) !== 'metier'; }; type.addEventListener('change', suivre); suivre();
+    demander(r ? nomRdv(r) : 'Lui proposer un rendez-vous', [r ? (r.sujet ? h('p', { class: 'cite' }, r.sujet) : null) : [champ('Quoi', type), champ('Pour', qui)], personne, h('p', { class: 'sous' }, `${c.prenom} choisit parmi vos heures. Une seule suffit.`), lieu, encore, champ(`Un mot pour ${c.prenom}`, mot),
+      r?.type === 'metier' && r.etat === 'demande' ? h('button', { type: 'button', class: 'lien', onclick: (e) => essayer(e.currentTarget, async () => { await ctx.api.put(m('rendez-vous', '/personne'), { id: r.id, version: r.version }); document.getElementById('dialogue').close(); await apresRdv(); }, `C’est dit à ${c.prenom}. Une répétition avec vous lui est proposée.`) }, 'Personne n’est libre') : null], 'Proposer', async () => {
+      await ctx.api.put(m('rendez-vous', '/proposer'), { ...(r ? { id: r.id, version: r.version } : { type: type.value, candidatureId: qui.value || null }), heures: heures.map((x) => x.lire()).filter(Boolean), mot: mot.value, ...((r?.type ?? type.value) === 'metier' ? { lien: lien.value, avec: { prenom: prenom.value, metier: metier.value, entreprise: chez.value } } : {}) });
+      await apresRdv(); ctx.annoncer(`C’est chez ${c.prenom}.`);
+    });
+  }
+  function ouvrirRdv(r) {
+    if (!r) return;
+    if (['demande', 'propose', 'sans_personne'].includes(r.etat)) { proposer(r); return; }
+    if (r.fini) { raconter(r); return; }
+    ctx.api.put(m('rendez-vous', '/vu'), { id: r.id }).then(lireCandidatures).catch(() => {});
+    const mot = h('input', { maxlength: '400', autocomplete: 'off', placeholder: 'Je dois décaler, choisissez une autre heure.' });
+    demander(nomRdv(r), [h('p', { class: 'gros' }, `${quand(r.debut)}.`), h('p', { class: 'sous' }, `${r.minutes === 60 ? 'Une heure' : `${r.minutes} minutes`}, avec ${r.avec ? `${r.avec.prenom}, ${r.avec.metier}` : r.prenom}.`), r.sujet ? h('p', { class: 'cite' }, r.sujet) : null, r.lien ? h('a', { class: 'principal', href: r.lien, target: '_blank', rel: 'noopener noreferrer' }, 'Rejoindre la visio') : null, h('details', { class: 'annuler-d' }, h('summary', {}, 'Annuler ce rendez-vous'), champ(`Dites-lui pourquoi`, mot), h('button', { class: 'danger' }, 'Annuler'))], null, async () => { await ctx.api.put(m('rendez-vous', '/annuler'), { id: r.id, mot: mot.value, version: r.version }); await apresRdv(); ctx.annoncer(`C’est annulé. ${c.prenom} voit votre mot.`); });
+  }
+  /** Trois cases, et il sait quoi faire avant la prochaine fois. */
+  function raconter(r) {
+    const z = (v, ph) => { const x = h('textarea', { rows: '3', maxlength: '2000', placeholder: ph, class: 'court' }); x.value = v ?? ''; return x; }, bien = z(r.bilan?.bien, 'Clair dès la première phrase.'), travailler = z(r.bilan?.travailler, 'La fin : conclure sans s’excuser.'), aFaire = z(r.bilan?.faire, 'Une ligne par chose à faire.');
+    demander(nomRdv(r), [h('p', { class: 'sous' }, `${quand(r.debut)}. ${c.prenom} lira ces lignes.`), r.retour ? h('p', { class: 'cite' }, r.retour.mot) : null, champ('Ce qui va', bien), champ('Ce qu’on travaille', travailler), champ('D’ici la prochaine fois', aFaire),
+      r.bilan || r.absent ? null : h('button', { type: 'button', class: 'lien', onclick: (e) => essayer(e.currentTarget, async () => { await ctx.api.put(m('rendez-vous', '/absent'), { id: r.id, version: r.version }); document.getElementById('dialogue').close(); await apresRdv(); }, 'C’est noté, pour l’équipe seulement.') }, `${c.prenom} n’est pas venu(e)`)], `Mettre chez ${c.prenom}`, async () => {
+      await ctx.api.put(m('rendez-vous', '/bilan'), { id: r.id, bien: bien.value, travailler: travailler.value, faire: aFaire.value, version: r.version }); await apresRdv(); ctx.annoncer(`C’est chez ${c.prenom}.`);
+    });
+  }
+
   // -------------------------------------------------------------------------------- les messages
   let envoi = '', vus = 0;
   const fil = h('div', { class: 'fil-d', role: 'log', 'aria-label': `Messages avec ${c.prenom}`, tabindex: '0' }), mot = h('textarea', { rows: '2', maxlength: '4000', 'aria-label': `Écrire à ${c.prenom}`, placeholder: `Écrire à ${c.prenom}` });
@@ -213,9 +259,10 @@ async function dossier(el, ctx, id, offre, partie) {
   // Une partie en panne le dit chez elle ; les autres restent utilisables.
   const poser = async (bloc, lire) => { try { await lire(); } catch (e) { if (e.statut === 401) throw e; bloc.replaceChildren(h('p', { class: 'discret' }, messageErreur(e)), ajouter('Réessayer', () => poser(bloc, lire))); } };
   montrerAcces(c);
-  d = { candidatures: [], taches: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
-  await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : lireMessages().catch(ctx.signaler), offre ? null : poser(blocs.bloquait, lireParcours)]);
+  d = { candidatures: [], taches: [], autres: [], rendezvous: [], cv: { bases: [], offres: [], aides: [] }, entretiens: [] };
+  await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens), offre ? null : poser(blocs['rendez-vous'], lireRdv)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : lireMessages().catch(ctx.signaler), offre ? null : poser(blocs.bloquait, lireParcours)]);
   if (partie) requestAnimationFrame(() => blocs[partie].scrollIntoView({ block: 'start', behavior: 'instant' }));
+  if (precis) { const r = d.rendezvous.find((x) => x.id === precis); if (r) ouvrirRdv(r); }
   const minuteur = setInterval(() => { if (!document.hidden && !offre) lireMessages().catch(() => {}); }, RELIRE_MS);
   return () => { clearInterval(minuteur); document.querySelector('dialog.ecrire')?.remove(); };
 }

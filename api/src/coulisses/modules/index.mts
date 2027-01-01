@@ -6,5 +6,6 @@ import { cv } from './cv.mts';
 import { entretiens } from './entretiens.mts';
 import { messages } from './messages.mts';
 import { parcours } from './parcours.mts';
+import { rendezVous } from './rendez-vous.mts';
 
-export const MODULES: readonly ModuleServeur[] = [candidatures, cv, entretiens, parcours, messages, appel];
+export const MODULES: readonly ModuleServeur[] = [candidatures, cv, entretiens, rendezVous, parcours, messages, appel];

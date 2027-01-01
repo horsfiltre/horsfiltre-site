@@ -54,6 +54,7 @@ function creneauVersElement(c: Creneau): Element {
     origine: c.origine,
     regleId: c.regleId ?? undefined,
     reservationId: c.reservationId ?? undefined,
+    candidatId: c.candidatId ?? undefined,
     GSI2PK: `CRENEAUX#${c.statut}`,
     GSI2SK: c.debut,
     GSI5PK: `CRENEAU#${c.id}`,
@@ -71,6 +72,7 @@ function elementVersCreneau(e: Element): Creneau {
     origine: e.origine as Creneau['origine'],
     regleId: (e.regleId as string | undefined) ?? null,
     reservationId: (e.reservationId as string | undefined) ?? null,
+    ...(e.candidatId ? { candidatId: e.candidatId as string } : {}),
   };
 }
 
@@ -249,6 +251,30 @@ export class StockageDynamoDB implements Stockage {
       return elementVersCreneau(r.Attributes as Element);
     } catch (e) {
       if (nomErreur(e) === 'ConditionalCheckFailedException') throw new ErreurMetier('creneau_indisponible');
+      throw e;
+    }
+  }
+
+  async deplacerCreneaux(occupant: { id: string; candidatId: string }, prendre: readonly string[], rendre: readonly string[]): Promise<void> {
+    const cles = async (ids: readonly string[]) => Promise.all(ids.map(async (id) => { const c = await this.#cleParIdentifiant(id); if (!c) throw new ErreurMetier('creneau_introuvable'); return c; }));
+    const [voulus, rendus] = await Promise.all([cles(prendre.filter((id) => !rendre.includes(id))), cles(rendre.filter((id) => !prendre.includes(id)))]);
+    if (!voulus.length && !rendus.length) return;
+    const noms = { '#s': 'statut' };
+    try {
+      await this.#transaction([
+        ...voulus.map((Key) => ({ Update: {
+          TableName: this.#table, Key, ExpressionAttributeNames: noms,
+          UpdateExpression: 'SET #s = :reserve, GSI2PK = :g2, reservationId = :rid, candidatId = :cid', ConditionExpression: '#s = :libre',
+          ExpressionAttributeValues: { ':reserve': 'reserve', ':libre': 'libre', ':g2': 'CRENEAUX#reserve', ':rid': occupant.id, ':cid': occupant.candidatId },
+        } })),
+        ...rendus.map((Key) => ({ Update: {
+          TableName: this.#table, Key, ExpressionAttributeNames: noms,
+          UpdateExpression: 'SET #s = :libre, GSI2PK = :g2 REMOVE reservationId, candidatId', ConditionExpression: 'reservationId = :rid',
+          ExpressionAttributeValues: { ':libre': 'libre', ':g2': 'CRENEAUX#libre', ':rid': occupant.id },
+        } })),
+      ]);
+    } catch (e) {
+      if (raisonsAnnulation(e)?.slice(0, voulus.length).includes('ConditionalCheckFailed') || enConflit(e)) throw new ErreurMetier('creneau_indisponible');
       throw e;
     }
   }

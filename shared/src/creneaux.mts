@@ -45,6 +45,8 @@ export type Creneau = {
   origine: 'regle' | 'ponctuel';
   regleId?: string | null;
   reservationId?: string | null;
+  /** Pris depuis Les Coulisses : `reservationId` porte alors le rendez-vous, et ceci le candidat. */
+  candidatId?: string | null;
 };
 
 const enMinutes = (hhmm: string): number => {

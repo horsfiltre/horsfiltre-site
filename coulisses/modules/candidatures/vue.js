@@ -41,6 +41,7 @@ function dossier(ctx, c, depuisEl) {
     d.message && !aRelancer(c) ? piece('Le recruteur', 'Le message à envoyer', () => relancer(ctx, c)) : null,
     c.impression ? piece('L’offre', 'Gardée ici, même retirée', () => relireOffre(ctx, c)) : d.offre ? piece('L’offre', 'Gardée ici, même retirée', () => lire('L’offre', papier(d.offre), c.lien ? lien(c.lien) : null)) : c.lien ? h('a', { class: 'piece', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, 'L’offre'), h('em', {}, 'Sur leur site')) : null,
     d.entreprise ? piece('L’entreprise', 'Ce que d’autres en racontent', () => lire(c.entreprise, papier(d.entreprise))) : null,
+    c.etape === 'proposition' ? piece('Négocier', `Un point avec ${ctx.moi.accompagnant}`, () => ctx.demander('rendez-vous', 'prendre', { type: 'negociation', candidatureId: c.id, entreprise: c.entreprise, etoffe: c.etoffe })) : null,
     ['a_relire', 'prete'].includes(c.etape) ? null : piece('Où en êtes-vous ?', ETAPES[c.etape], () => avancer(ctx, c)),
   ].filter(Boolean);
   const preparation = a === 'relecture' ? h('p', { class: 'vide' }, `${ctx.moi.accompagnant} relit votre CV. Attendez son feu vert pour postuler.`) : d.patch || a ? null : h('p', { class: 'vide' }, `${ctx.moi.accompagnant} prépare votre patch. Il arrivera ici.`);

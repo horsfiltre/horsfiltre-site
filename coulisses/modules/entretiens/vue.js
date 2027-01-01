@@ -21,8 +21,12 @@ export const etage = (ctx, { entretiens }) => ({ titre: 'Vos entretiens', cartes
 function ouvrirEntretien(ctx, e) {
   const q = questions(e.questions), v = visio(e), bientot = Date.parse(e.debut) - Date.now() < 1_200_000; // vingt minutes avant, c'est la visio qui compte
   ctx.ouvrir(e.entreprise, scene(e.etoffe, e.entreprise, titre(`${quand(e.debut)}.`), h('p', {}, `${e.entreprise}, ${genre(e)}.${e.lieu && !v ? ` ${e.lieu}` : ''}`),
-    h('div', { class: 'trois' }, q.length ? bouton('Répéter à voix haute', () => repeter(ctx, e, q), bientot ? 'plein doux' : 'plein') : null, v ? h('a', { class: bientot ? 'plein' : 'plein doux', href: v, target: '_blank', rel: 'noopener noreferrer' }, 'Rejoindre la visio') : null)));
+    h('div', { class: 'trois' }, q.length ? bouton('Répéter à voix haute', () => repeter(ctx, e, q), bientot ? 'plein doux' : 'plein') : null, v ? h('a', { class: bientot ? 'plein' : 'plein doux', href: v, target: '_blank', rel: 'noopener noreferrer' }, 'Rejoindre la visio') : null, bientot ? null : avecLui(ctx, e)), bientot || pris(ctx, e, ['metier']) ? null : bouton('Parler à quelqu’un du métier', () => ctx.demander('rendez-vous', 'prendre', pourElle(e, 'metier')), 'lien')));
 }
+const pourElle = (e, type) => ({ type, candidatureId: e.candidatureId, entreprise: e.entreprise, etoffe: e.etoffe });
+const pris = (ctx, e, types) => ctx.autre('rendez-vous')?.rendezvous.some((r) => r.candidatureId === e.candidatureId && types.includes(r.type) && !r.fini && ['demande', 'propose', 'fixe'].includes(r.etat));
+/** Répéter avec l'accompagnant, tant que ce n'est pas déjà prévu. */
+function avecLui(ctx, e) { const type = e.type === 'technique' ? 'simulation_technique' : 'simulation_rh'; return pris(ctx, e, [type]) ? null : bouton(`Répéter avec ${ctx.moi.accompagnant}`, () => ctx.demander('rendez-vous', 'prendre', pourElle(e, type)), 'plein doux'); }
 function repeter(ctx, e, q) {
   const zone = h('div', { class: 'repete' });
   let i = 0;

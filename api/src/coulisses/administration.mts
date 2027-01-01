@@ -34,6 +34,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
   }),
+  route('GET', `candidats/${ID}/a-faire`, 'admin_a_faire', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, f.valeur.etat === 'suspendu' ? [] : await aFaire(c, d, f.valeur)) : introuvable(); }),
   route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
     const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
     const o = (corps.valeur ?? {}) as Record<string, unknown>, id = typeof o.reservationId === 'string' ? o.reservationId : '';
@@ -53,7 +54,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     if (!f) return introuvable();
     const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`, true);
     // Une page refaite pendant la frappe n'est pas une action : rien n'est encore envoyé.
-    if (methode !== 'GET' && !/^\/(fabriquer|lire|impression\/morceau)$/.test(chemin) && !(methode === 'POST' && chemin === '/impression') && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
+    if (methode !== 'GET' && !/^\/(fabriquer|lire|vu|impression\/morceau)$/.test(chemin) && !(methode === 'POST' && chemin === '/impression') && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
     return r;
   })),
   route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {

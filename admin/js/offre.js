@@ -17,7 +17,7 @@ Lis l’offre comme le recruteur qui va trier les candidatures.
 - "mots" : le passage exact de l’offre, recopié tel quel.
 - "poids" : "indispensable" si une candidature sans cela serait écartée, "souhaite" si c’est attendu, "plus" si l’offre le présente comme un atout.
 - "preuve" : la phrase exacte du CV que tu rends, recopiée telle qu’elle se lit sur la page, sans commande LaTeX. Une preuve montre ce qui a été fait ou obtenu. Le mot seul, dans une liste d’outils, n’est pas une preuve. Si le CV n’en contient pas, écris null.
-- "question" : seulement quand "preuve" est null, une question courte et précise à poser au candidat pour savoir s’il l’a déjà fait. Sinon null.
+- "question" : seulement quand "preuve" est null, une question courte et précise à poser au candidat, en le vouvoyant, pour savoir s’il l’a déjà fait. Sinon null.
 N’invente rien. Une demande sans preuve vaut mieux qu’une fausse preuve.`;
 
 /** L'offre n'est pas encore imprimée chez nous : Claude la lit à sa source, ou le dit franchement. */
@@ -34,6 +34,8 @@ export function lireAnalyse(colle) {
   return l.length ? l : null;
 }
 
+/** « Anglais : professionnel » tient en deux mots et prouve pourtant quelque chose ; « Outils : Excel », non. */
+const NIVEAU = /^(?!\s*(?:outils?|logiciels?|comp[ée]tences?)\b)[^:]+:\s*\S/i;
 const jetons = (t) => simple(t).split(/[^a-z0-9+#]+/).filter(Boolean);
 /** Le passage `cherche` dans une suite de mots : à la suite, à un mot manquant près sur huit. Rend les positions. */
 function trouver(cherche, suite) {
@@ -55,7 +57,7 @@ export function verifier(analyse, offre, page) {
   const O = jetons(offre), P = page.mots.flatMap((m) => jetons(m.t).map((j) => [j, m])), suite = P.map(([j]) => j);
   return analyse.filter((x) => trouver(jetons(x.mots), O)).map((x) => {
     // Un mot seul n'est pas une preuve : il en faut au moins trois, trouvés sur la page elle-même.
-    const q = x.preuve ? jetons(x.preuve) : [], pos = q.length >= 3 ? trouver(q, suite) : null;
+    const q = x.preuve ? jetons(x.preuve) : [], pos = q.length >= 3 || (q.length === 2 && NIVEAU.test(x.preuve)) ? trouver(q, suite) : null;
     return { ...x, preuve: pos ? x.preuve : null, marques: pos ? [...new Set(pos.map((k) => P[k][1]))] : [], question: pos ? null : x.question ?? `Avez-vous déjà fait ceci : ${x.demande[0].toLocaleLowerCase('fr')}${x.demande.slice(1)} ? Où, et pour quel résultat ?` };
   }).sort((a, b) => ORDRE.indexOf(a.poids) - ORDRE.indexOf(b.poids));
 }

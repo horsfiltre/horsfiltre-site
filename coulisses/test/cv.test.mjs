@@ -60,3 +60,7 @@ test('atelier : un mot de la page mène à sa ligne, même s’il apparaît deux
   const code = cv('\\item Accueil des clients, deux étés', '\\item Relance des \\textbf{clients}, chaque lundi'), p = mots('Accueil des clients, deux étés Relance des clients, chaque lundi');
   assert.equal(ligneDuMot(code, p.mots, p.mots[2]), 3); assert.equal(ligneDuMot(code, p.mots, p.mots[7]), 4);
 });
+test('face à l’offre : un niveau de langue tient en deux mots et prouve ; un outil posé dans une liste, non', () => {
+  const page = { mots: 'Langues Français : courant Anglais : professionnel Outils : Excel'.split(' ').map((t) => ({ t })) }, d = (preuve) => verifier([{ demande: 'X', mots: 'anglais requis', poids: 'plus', preuve, question: null }], 'Un anglais requis.', page)[0].preuve;
+  assert.equal(d('Anglais : professionnel'), 'Anglais : professionnel'); assert.equal(d('Outils : Excel'), null); assert.equal(d('Anglais : courant'), null); assert.equal(d('Excel'), null);
+});
