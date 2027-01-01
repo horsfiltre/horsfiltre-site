@@ -134,7 +134,8 @@ jobs:
           if [ "$ACTION" = "appliquer" ]; then options+=(--attendu "$EMPREINTE"); fi
           terraform show -json "$RUNNER_TEMP/prod.tfplan" | node "$GITHUB_WORKSPACE/scripts/resume-plan.mjs" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Les clés ilert sont posées par l'équipe dans les secrets de l'environnement GitHub, puis rangées dans AWS.
+      # Les clés ilert passent une seule fois par les secrets de l'environnement GitHub, le temps d'être rangées dans AWS.
+      # L'équipe les retire ensuite de GitHub : AWS reste leur seul domicile.
       - name: Ranger les clés ilert
         if: inputs.action == 'appliquer'
         env:
@@ -142,7 +143,11 @@ jobs:
           CLE_BATTEMENT: ${{ secrets.ILERT_CLE_BATTEMENT }}
         run: |
           ranger() {
-            if [ -z "$2" ]; then echo "$1 : secret absent, la surveillance échouera tant qu'il manque"; exit 1; fi
+            if [ -z "$2" ]; then
+              # Absente de GitHub : c'est normal une fois rangée dans AWS. On vérifie qu'elle y est, sans la lire.
+              aws ssm get-parameter --name "$1" --query Parameter.Type --output text > /dev/null || { echo "$1 : absente de GitHub et d'AWS"; exit 1; }
+              echo "$1 : déjà dans AWS"; return
+            fi
             printf '%s' "$2" | tr -d '[:space:]' > "$RUNNER_TEMP/valeur"
             aws ssm put-parameter --name "$1" --type SecureString --overwrite --value "file://$RUNNER_TEMP/valeur" > /dev/null
             rm -f "$RUNNER_TEMP/valeur"; echo "$1 : rangée"
