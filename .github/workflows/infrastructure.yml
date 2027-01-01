@@ -1,0 +1,165 @@
+# L'infrastructure de production, depuis GitHub et sans aucune clé AWS stockée (ADR-0011).
+# Deux passages, chacun approuvé à la main : « plan » montre ce qui changerait, « appliquer » n'exécute que ce plan-là.
+name: Infrastructure
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["infra/**", "scripts/construire-api.mjs", "scripts/resume-plan.mjs", ".github/workflows/infrastructure.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan : regarder. appliquer : exécuter le plan relu."
+        type: choice
+        options: [plan, appliquer]
+        default: plan
+      empreinte:
+        description: "Pour appliquer : l'empreinte affichée par le plan."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  # Sur chaque pull request : le code est-il valide ? Aucun droit, aucun secret, aucun état.
+  validation:
+    name: Validation de l'infrastructure
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Construire les archives des fonctions
+        run: |
+          npm ci --ignore-scripts
+          npm run construire:api
+
+      - name: Installer Terraform (version épinglée, empreinte vérifiée)
+        env:
+          VERSION: "1.16.6"
+          SHA256: "38034b38d03096399a7a1264a14561a8029b2b496fd1f169452656e53968f1b7"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/${VERSION}/terraform_${VERSION}_linux_amd64.zip"
+          echo "${SHA256}  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Mise en forme
+        run: terraform fmt -check -diff -recursive infra/terraform
+
+      - name: Valider la production
+        working-directory: infra/terraform/environnements/prod
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly > /dev/null
+          terraform validate -no-color
+
+  production:
+    name: Production (${{ inputs.action }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-west-3
+      DOSSIER: infra/terraform/environnements/prod
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Construire les archives des fonctions
+        run: |
+          npm ci --ignore-scripts
+          npm run construire:api
+
+      - name: Installer Terraform (version épinglée, empreinte vérifiée)
+        env:
+          VERSION: "1.16.6"
+          SHA256: "38034b38d03096399a7a1264a14561a8029b2b496fd1f169452656e53968f1b7"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/${VERSION}/terraform_${VERSION}_linux_amd64.zip"
+          echo "${SHA256}  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Obtenir des droits temporaires sur AWS (OIDC)
+        env:
+          ROLE: arn:aws:iam::452473973922:role/horsfiltre-github-deploiement
+        run: |
+          jeton=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$jeton"
+          acces=$(aws sts assume-role-with-web-identity --role-arn "$ROLE" --role-session-name "infra-$GITHUB_RUN_ID" --web-identity-token "$jeton" --duration-seconds 1800 --output json)
+          for couple in AWS_ACCESS_KEY_ID:AccessKeyId AWS_SECRET_ACCESS_KEY:SecretAccessKey AWS_SESSION_TOKEN:SessionToken; do
+            valeur=$(jq -r ".Credentials.${couple#*:}" <<< "$acces")
+            echo "::add-mask::$valeur"
+            echo "${couple%%:*}=$valeur" >> "$GITHUB_ENV"
+          done
+
+      - name: Préparer le plan
+        working-directory: ${{ env.DOSSIER }}
+        env:
+          ACTION: ${{ inputs.action }}
+          EMPREINTE: ${{ inputs.empreinte }}
+        run: |
+          # Le détail du plan reste dans la machine : les journaux de ce dépôt sont publics.
+          terraform init -reconfigure -lockfile=readonly > /dev/null
+          terraform plan -lock-timeout=60s -out="$RUNNER_TEMP/prod.tfplan" > /dev/null
+          options=(--commit "$GITHUB_SHA")
+          if [ "$ACTION" = "appliquer" ]; then options+=(--attendu "$EMPREINTE"); fi
+          terraform show -json "$RUNNER_TEMP/prod.tfplan" | node "$GITHUB_WORKSPACE/scripts/resume-plan.mjs" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Les clés ilert sont posées par l'équipe dans les secrets de l'environnement GitHub, puis rangées dans AWS.
+      - name: Ranger les clés ilert
+        if: inputs.action == 'appliquer'
+        env:
+          CLE_ALARME: ${{ secrets.ILERT_CLE_ALARME }}
+          CLE_BATTEMENT: ${{ secrets.ILERT_CLE_BATTEMENT }}
+        run: |
+          ranger() {
+            if [ -z "$2" ]; then echo "$1 : secret absent, la surveillance échouera tant qu'il manque"; exit 1; fi
+            printf '%s' "$2" | tr -d '[:space:]' > "$RUNNER_TEMP/valeur"
+            aws ssm put-parameter --name "$1" --type SecureString --overwrite --value "file://$RUNNER_TEMP/valeur" > /dev/null
+            rm -f "$RUNNER_TEMP/valeur"; echo "$1 : rangée"
+          }
+          ranger /horsfiltre/prod/ilert-alarme "$CLE_ALARME"
+          ranger /horsfiltre/prod/ilert-battement "$CLE_BATTEMENT"
+
+      - name: Appliquer
+        if: inputs.action == 'appliquer'
+        working-directory: ${{ env.DOSSIER }}
+        run: |
+          terraform apply -lock-timeout=60s "$RUNNER_TEMP/prod.tfplan" > "$RUNNER_TEMP/apply.txt"
+          grep "Apply complete" "$RUNNER_TEMP/apply.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Essayer la surveillance
+        if: inputs.action == 'appliquer'
+        run: |
+          aws lambda invoke --function-name horsfiltre-surveillance "$RUNNER_TEMP/reponse.json" --query FunctionError --output text
+          { echo; echo "Premier passage : \`$(cat "$RUNNER_TEMP/reponse.json")\`"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q '"action"' "$RUNNER_TEMP/reponse.json"

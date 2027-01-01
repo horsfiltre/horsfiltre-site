@@ -10,6 +10,14 @@ Le pourquoi est dans l'ADR-0010. Ici, le pas à pas, sous Windows (PowerShell). 
 4. Créer une source d'alertes de type **API**, nommée « Production ». Noter sa clé d'intégration.
 5. Créer un moniteur de **battement** (heartbeat), intervalle **5 minutes**, relié à la même source. Noter sa clé : c'est la fin de son adresse.
 
+## Depuis un téléphone, sans ordinateur (remplace les étapes 2 et 3)
+
+1. GitHub, dépôt `horsfiltre-site`, Settings, Environments, `production`, « Add environment secret » : `ILERT_CLE_ALARME`, puis `ILERT_CLE_BATTEMENT`.
+2. Actions, « Infrastructure », « Run workflow », action **plan**. Approuver. Relire la liste et noter l'empreinte.
+3. « Run workflow » à nouveau, action **appliquer**, avec l'empreinte. Approuver.
+
+Le premier passage de la surveillance s'affiche à la fin : `{"action":"rien"}`.
+
 ## 2. Ranger les deux clés
 
 ```powershell
