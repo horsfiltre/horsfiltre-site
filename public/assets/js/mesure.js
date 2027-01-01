@@ -2,7 +2,7 @@
 //   sans réponse, ou « Continuer sans accepter » : compté sans cookie ;   « Accepter » : un cookie, et la visite enregistrée ;   « Ne pas me compter » : rien.
 (function (d, w) {
   'use strict';
-  var PROJET = ''; // clé publique du projet PostHog ; vide : rien n'est mesuré, rien n'est affiché
+  var PROJET = 'phc_sLWRVKr9yLQVDJ7Xke8cW8mFQ88dBAgf5xqpxbh4Y5EV'; // clé publique du projet PostHog ; vide : rien n'est mesuré, rien n'est affiché
   if (!PROJET || !/^(www\.)?horsfiltre\.fr$/.test(location.hostname)) return; // ni les aperçus, ni les postes de l'équipe
 
   /* ---------- les choix de la personne : la seule chose que ce script écrit dans le navigateur ---------- */
@@ -58,7 +58,11 @@
     else if (outils.accord) { mode = null; outils.accord.effacer(); }
     demarrer(); afficher();
   }
-  function plusTard() { (w.requestIdleCallback || function (f) { setTimeout(f, 200); })(demarrer, { timeout: 3000 }); }
+  // Une seconde et demie après la page, ou au premier geste : l'affichage passe toujours avant la mesure.
+  function plusTard() {
+    var fait = false, aller = function () { if (fait) return; fait = true; (w.requestIdleCallback || function (f) { setTimeout(f, 50); })(demarrer, { timeout: 1000 }); };
+    setTimeout(aller, 1500); ['pointerdown', 'keydown', 'scroll'].forEach(function (n) { addEventListener(n, aller, { once: true, passive: true }); });
+  }
   if (d.readyState === 'complete') plusTard(); else w.addEventListener('load', plusTard, { once: true });
 
   /* ---------- la question : une carte, posée quand la personne fait une pause dans sa lecture ---------- */
