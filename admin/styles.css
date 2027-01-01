@@ -23,6 +23,8 @@ a { color: var(--c); }
 .jour { font-weight: 500; } .jour::first-letter { text-transform: uppercase; }
 .session { margin-left: auto; color: var(--discret); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .onglets { position: fixed; z-index: 20; left: 14px; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 1fr); height: 66px; padding: 5px; border-radius: 33px; background: #1d1d1f; box-shadow: 0 20px 50px rgb(24 30 52 / .25); }
+/* ce qui passe derrière la barre s'efface : aucune ligne coupée ne dépasse autour d'elle */
+body:has(.onglets:not([hidden]))::after { content: ""; position: fixed; z-index: 15; inset: auto 0 0; height: calc(118px + env(safe-area-inset-bottom)); pointer-events: none; background: linear-gradient(rgb(243 242 246 / 0), var(--fond) 46%); }
 .onglets::before { content: ""; position: absolute; inset: 5px auto 5px 5px; width: calc((100% - 10px) / 3); border-radius: 28px; background: #fff; transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .7s var(--ressort); }
 .onglets a { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 28px; color: #fff; font-weight: 600; font-size: 16px; letter-spacing: -.03em; text-decoration: none; transition: color .3s; }
 .onglets a[aria-current="page"] { color: #1d1d1f; }
