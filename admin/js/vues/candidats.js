@@ -4,10 +4,11 @@ import { RECHERCHES } from '../mots.js';
 import { dateParis, heureParis, heureTexte, instantParis, libelleCourt } from '../paris.js';
 import { messageErreur } from '../api.js';
 import { atelier } from '../atelier.js';
+import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
 
 const ETAPES = { a_relire: 'À relire', prete: 'Feu vert donné', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
-const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['offre', 'Offre'], ['entreprise', 'Entreprise']];
+const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['entreprise', 'Entreprise']];
 const RELIRE_MS = 20_000;
 const pluriel = (n, un, des) => (n > 1 ? `${n} ${des}` : un);
 const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
@@ -47,15 +48,24 @@ async function dossier(el, ctx, id) {
     const fini = (x) => ['refusee', 'signee'].includes(x.etape), avantEnvoi = (x) => ['a_relire', 'prete'].includes(x.etape), sansPatch = (x) => !x.documents.patch && !fini(x) && !avantEnvoi(x);
     const cvDe = (x) => d.cv.offres?.find((v) => v.candidatureId === x.id), bloque = (x) => d.cv.aides?.some((a) => a.id === x.id);
     const dit = (x) => { const v = cvDe(x); return bloque(x) ? `${c.prenom} est bloqué sur une ligne` : !v ? 'Pas encore de CV' : v.aLire ? 'Nouveau, à lire' : v.proposee ? `En attente de la réponse de ${c.prenom}` : x.etape === 'a_relire' ? 'Lu, feu vert à donner' : `Confirmé, ${libelleCourt(v.actuelle.le)}`; };
-    const cvAttend = (x) => bloque(x) || cvDe(x)?.aLire || (x.etape === 'a_relire' && cvDe(x)?.actuelle && !cvDe(x).proposee), n = d.candidatures.filter(cvAttend).length, k = d.candidatures.filter(sansPatch).length;
-    const phrase = [n ? pluriel(n, 'un CV à lire', 'CV à lire') : null, k ? pluriel(k, 'un patch à écrire', 'patchs à écrire') : null].filter(Boolean).join(', ');
+    const cvAttend = (x) => bloque(x) || cvDe(x)?.aLire || (x.etape === 'a_relire' && cvDe(x)?.actuelle && !cvDe(x).proposee), aImprimer = (x) => Boolean(x.lien) && !x.impression && !fini(x), i = d.candidatures.filter(aImprimer).length, n = d.candidatures.filter(cvAttend).length, k = d.candidatures.filter(sansPatch).length;
+    const phrase = [i ? pluriel(i, 'une offre à imprimer', 'offres à imprimer') : null, n ? pluriel(n, 'un CV à lire', 'CV à lire') : null, k ? pluriel(k, 'un patch à écrire', 'patchs à écrire') : null].filter(Boolean).join(', ');
     blocs.ecrire.replaceChildren(h('h3', {}, phrase ? `${phrase[0].toLocaleUpperCase('fr')}${phrase.slice(1)}.` : 'Ses candidatures.'),
-      h('div', { class: 'offres-d' }, [...d.candidatures].sort((a, b) => Number(cvAttend(b)) - Number(cvAttend(a)) || Number(sansPatch(b)) - Number(sansPatch(a))).map((x) => {
+      h('div', { class: 'offres-d' }, [...d.candidatures].sort((a, b) => Number(aImprimer(b)) - Number(aImprimer(a)) || Number(cvAttend(b)) - Number(cvAttend(a)) || Number(sansPatch(b)) - Number(sansPatch(a))).map((x) => {
         const faits = DOCUMENTS.filter(([q]) => x.documents[q]).map(([, t]) => t);
-        return h('article', {}, h('p', { class: 'offre-t' }, h('b', {}, x.entreprise), h('span', {}, `${x.poste}. ${ETAPES[x.etape]}.`)), h('div', {}, h('button', { type: 'button', class: cvAttend(x) ? 'attend' : '', onclick: () => ouvrirCvDe(x) }, h('b', {}, 'Son CV'), h('span', {}, dit(x))), h('button', { type: 'button', class: sansPatch(x) ? 'attend' : '', onclick: () => ouvrirCandidature(x) }, h('b', {}, 'Son dossier'), h('span', {}, faits.length ? faits.join(', ') : 'Rien d’écrit'))));
+        return h('article', {}, h('p', { class: 'offre-t' }, h('b', {}, x.entreprise), h('span', {}, `${x.poste}. ${ETAPES[x.etape]}.`)), h('div', {}, h('button', { type: 'button', class: aImprimer(x) ? 'attend' : '', onclick: () => ouvrirOffre(x) }, h('b', {}, 'L’offre'), h('span', {}, x.impression ? `Gardée, ${libelleCourt(x.impression.le)}` : x.lien ? 'À imprimer' : 'Pas de lien')), h('button', { type: 'button', class: cvAttend(x) ? 'attend' : '', onclick: () => ouvrirCvDe(x) }, h('b', {}, 'Son CV'), h('span', {}, dit(x))), h('button', { type: 'button', class: sansPatch(x) ? 'attend' : '', onclick: () => ouvrirCandidature(x) }, h('b', {}, 'Son dossier'), h('span', {}, faits.length ? faits.join(', ') : 'Rien d’écrit'))));
       })),
       ajouter('Ajouter une candidature', () => { const e = h('input', { maxlength: '80', autocomplete: 'off' }), p = h('input', { maxlength: '120', autocomplete: 'off' }), l = h('input', { type: 'url', placeholder: 'https://', autocomplete: 'off' }); demander('Une candidature', [champ('Entreprise', e), champ('Poste', p), champ('Lien de l’offre, facultatif', l)], 'Ajouter', async () => { const x = await ctx.api.post(m('candidatures'), { entreprise: e.value, poste: p.value, lien: l.value }); await lireCandidatures(); setTimeout(() => ouvrirCandidature(x)); }); }));
   }
+  const ouvrirOffre = (x) => imprimer({
+    titre: x.entreprise, sous: `L’offre. ${x.poste}`, prenom: c.prenom, lien: x.lien, impression: x.impression, fermer: lireCandidatures,
+    async lire() { let pdf = '', de = 0; while (de !== null) { const r = await ctx.api.post(m('candidatures', '/impression'), { id: x.id, de }); pdf += r.pdf; de = r.suite; } return pdf; },
+    async envoyer({ empreinte, morceaux, pages, texte }, suivre) {
+      let faits = 0; const reste = morceaux.map((morceau, i) => ({ morceau, i }));
+      await Promise.all(Array.from({ length: 3 }, async () => { for (let p; (p = reste.shift());) { await ctx.api.put(m('candidatures', '/impression/morceau'), { id: x.id, empreinte, ...p }); suivre(++faits / morceaux.length); } }));
+      await ctx.api.put(m('candidatures', '/impression'), { id: x.id, empreinte, morceaux: morceaux.length, pages, texte }); ctx.annoncer(`L’offre est gardée. ${c.prenom} peut la relire.`);
+    },
+  });
   const ouvrirCandidature = (x) => ecrire({
     titre: x.entreprise, sous: x.poste, prenom: c.prenom, cle: `${id}:${x.id}`, pages: DOCUMENTS.map(([k, nom]) => ({ k, nom, forme: k === 'patch' ? 'patch' : ['lettre', 'message'].includes(k) ? 'courrier' : 'page', texte: x.documents[k] ?? '' })),
     lien: x.lien,

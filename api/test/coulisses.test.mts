@@ -208,8 +208,8 @@ const image = `data:image/webp;base64,${'A'.repeat(40)}`;
 
 test('CV d’une candidature : le code devient une page, le candidat confirme, et ne voit que la page', async () => {
   const appels: string[] = [], m = await monde({ fabrique: moteur({ appels }) }), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/cv', A = `/v1/admin/candidats/${id}/m`;
-  const c = (await m.appel('POST', '/v1/coulisses/m/candidatures', { entreprise: 'Atelier Nord', poste: 'P', offre: 'Suivre un projet', etape: 'a_relire' }, { cookie })).json;
-  assert.equal(c.etape, 'a_relire'); assert.equal(c.documents.offre, 'Suivre un projet');
+  const c = (await m.appel('POST', '/v1/coulisses/m/candidatures', { entreprise: 'Atelier Nord', poste: 'P', offre: 'Le candidat ne colle plus le descriptif', etape: 'a_relire' }, { cookie })).json;
+  assert.equal(c.etape, 'a_relire'); assert.deepEqual(c.documents, {});
   const faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json[0].aFaire;
   assert.deepEqual(await faire(), [], 'sans CV, rien à relire encore');
   const casse = (await m.appel('POST', `${u}/fabriquer`, { code: TEX.replace('Lina', '\\casse') }, { cookie })).json; assert.equal(casse.ok, false); assert.equal(casse.ligne, 3);
@@ -225,6 +225,22 @@ test('CV d’une candidature : le code devient une page, le candidat confirme, e
   assert.equal((await m.appel('PUT', '/v1/coulisses/m/candidatures/etape', { id: c.id, etape: 'prete', version: feu.version }, { cookie })).statut, 422, 'le feu vert ne se donne pas tout seul');
   assert.equal((await m.appel('PUT', '/v1/coulisses/m/candidatures/etape', { id: c.id, etape: 'envoyee', version: feu.version }, { cookie })).json.etape, 'envoyee');
   assert.equal((await m.appel('GET', '/v1/coulisses/m/appel', undefined, { cookie })).json.candidatures[0].cv, f.empreinte);
+});
+test('offre : le candidat donne le lien, l’équipe imprime, le candidat relit, et personne d’autre', async () => {
+  const m = await monde(), id = await m.ouvrir('Lina'); await m.ouvrir('Sam'); const lina = await m.entrer('lina@exemple.fr'), sam = await m.entrer('sam@exemple.fr'), u = '/v1/coulisses/m/candidatures', A = `/v1/admin/candidats/${id}/m/candidatures`;
+  const c = (await m.appel('POST', u, { entreprise: 'Atelier Nord', poste: 'P', lien: 'https://exemple.fr/offre', etape: 'a_relire' }, { cookie: lina })).json, faire = async () => (await m.appel('GET', '/v1/admin/candidats', undefined, admin)).json.find((x: any) => x.id === id).aFaire;
+  assert.deepEqual(await faire(), ['Une offre à imprimer']); assert.equal((await m.appel('POST', `${u}/impression`, { id: c.id }, { cookie: lina })).statut, 404);
+  const deposer = async (e: string, pdf: string) => { const p = pdf.match(/.{1,90000}/g)!; for (const [i, morceau] of p.entries()) assert.equal((await m.appel('PUT', `${A}/impression/morceau`, { id: c.id, empreinte: e, i, morceau }, admin)).statut, 200); return p.length; };
+  const E = 'a'.repeat(40), gros = `JVBERi${'A'.repeat(2_500_000)}`, n = await deposer(E, gros);
+  assert.deepEqual(await faire(), ['Une offre à imprimer'], 'un dépôt pas fini ne compte pas');
+  assert.equal((await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: E, morceaux: n + 1, pages: 3, texte: 'x' }, admin)).statut, 409);
+  assert.equal((await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: E, morceaux: n, pages: 3, texte: 'Vous coordonnez.' }, admin)).statut, 200); assert.deepEqual(await faire(), []);
+  let pdf = '', de: number | null = 0; while (de !== null) { const r: any = (await m.appel('POST', `${u}/impression`, { id: c.id, de }, { cookie: lina })).json; assert.ok(r.pdf.length < 4_000_000); pdf += r.pdf; de = r.suite; } assert.equal(pdf, gros);
+  const vu = (await m.appel('GET', u, undefined, { cookie: lina })).json.candidatures[0]; assert.equal(vu.impression.pages, 3); assert.equal(vu.documents.offre, 'Vous coordonnez.');
+  assert.equal((await m.appel('POST', `${u}/impression`, { id: c.id }, { cookie: sam })).statut, 404); assert.equal((await m.appel('PUT', `${u}/impression`, { id: c.id }, { cookie: lina })).statut, 404);
+  for (const mauvais of [{ i: 0, morceau: 'PGh0bWw+' }, { i: 1, morceau: '<script>' }, { i: 80, morceau: 'AAAA' }, { i: 1, morceau: 'A'.repeat(100_001) }, { i: 0, morceau: 'JVBERi', empreinte: '../x' }]) assert.equal((await m.appel('PUT', `${A}/impression/morceau`, { id: c.id, empreinte: E, ...mauvais }, admin)).statut, 422);
+  const F = 'b'.repeat(40); await m.appel('PUT', `${A}/impression`, { id: c.id, empreinte: F, morceaux: await deposer(F, 'JVBERiAAAA'), pages: 1, texte: '' }, admin);
+  const cles = [...m.magasin.tiroirs.get(`CAND#${id}`)!.values()].filter((x) => x.cle.includes('#p-')); assert.equal(cles.length, 1, 'l’ancienne impression ne traîne pas'); assert.ok(!cles[0]!.expireLe);
 });
 test('CV corrigé par l’équipe : rien ne change chez le candidat tant qu’il n’a pas confirmé', async () => {
   const m = await monde({ fabrique: moteur() }), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/cv', A = `/v1/admin/candidats/${id}/m/cv`, autre = TEX.replace('Lina', 'Lina Exemple');

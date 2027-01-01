@@ -20,6 +20,9 @@ Lis l’offre comme le recruteur qui va trier les candidatures.
 - "question" : seulement quand "preuve" est null, une question courte et précise à poser au candidat pour savoir s’il l’a déjà fait. Sinon null.
 N’invente rien. Une demande sans preuve vaut mieux qu’une fausse preuve.`;
 
+/** L'offre n'est pas encore imprimée chez nous : Claude la lit à sa source, ou le dit franchement. */
+export const OFFRE_PAR_LIEN = (lien) => `L’OFFRE\nElle est ici : ${lien}\nOuvre ce lien et lis l’offre en entier avant de commencer. Si tu n’arrives pas à l’ouvrir, ne devine rien : dis-le-moi, et attends.`;
+
 const texte = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 /** Trouve la lecture de l'offre dans tout ce que le candidat a collé. Rien de sûr : rien. */
 export function lireAnalyse(colle) {

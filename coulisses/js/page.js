@@ -2,8 +2,13 @@
 // C'est ce qui permet d'allumer, sur la page elle-même, ce qui a changé ou ce que l'offre demande.
 import { h } from './dom.js';
 
+/** Beaucoup d'iPhone ne savent pas encore parcourir un flux avec « for await », et le lecteur de PDF s'en sert pour le texte. */
+export function completerFlux(Flux = globalThis.ReadableStream) {
+  if (!Flux || Flux.prototype[Symbol.asyncIterator]) return;
+  Flux.prototype[Symbol.asyncIterator] = async function* parcourir() { const l = this.getReader(); try { for (;;) { const { done, value } = await l.read(); if (done) return; yield value; } } finally { l.releaseLock(); } };
+}
 let lecteur;
-const ouvrirLecteur = () => (lecteur ??= import('./pdf/pdf.js').then((m) => { m.GlobalWorkerOptions.workerSrc = new URL('./pdf/pdf.worker.js', import.meta.url).href; return m; }).catch((e) => { lecteur = undefined; throw e; }));
+const ouvrirLecteur = () => (completerFlux(), lecteur ??= import('./pdf/pdf.js').then((m) => { m.GlobalWorkerOptions.workerSrc = new URL('./pdf/pdf.worker.js', import.meta.url).href; return m; }).catch((e) => { lecteur = undefined; throw e; }));
 /** À appeler dès qu'on sait qu'une page va arriver : le lecteur sera déjà là. */
 export const prechauffer = () => { ouvrirLecteur().catch(() => {}); };
 export const octets = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -35,9 +40,9 @@ function motsDe(items, page) {
   // Les icônes sont des dessins : leur « lettre » n'est pas du texte.
   return mots.filter((m) => /[\p{L}\p{N}]/u.test(m.t) && !/^[\u0080-\u00ff]$/.test(m.t));
 }
-/** Ouvre un PDF venu du moteur et le lit. Rien de ce qu'il contient ne s'exécute : on dessine, c'est tout. */
-export async function lire(base64) {
-  const { getDocument } = await ouvrirLecteur(), tache = getDocument({ data: octets(base64), isEvalSupported: false, enableXfa: false, disableFontFace: true, useSystemFonts: false, useWasm: false, verbosity: 0 }), doc = await tache.promise;
+/** Ouvre un PDF et le lit. `etranger` : il ne vient pas de notre moteur, ses polices peuvent manquer. Rien de ce qu'il contient ne s'exécute : on dessine, c'est tout. */
+export async function lire(base64, { etranger = false } = {}) {
+  const { getDocument } = await ouvrirLecteur(), tache = getDocument({ data: octets(base64), isEvalSupported: false, enableXfa: false, disableFontFace: !etranger, useSystemFonts: etranger, useWasm: false, verbosity: 0 }), doc = await tache.promise;
   const pages = [], mots = [], liens = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const p = await doc.getPage(n), v = p.getViewport({ scale: 1 }), [t, a] = await Promise.all([p.getTextContent(), p.getAnnotations()]);
@@ -90,7 +95,7 @@ export function feuille(doc, { nom, surMot, zoom = true }) {
   const suite = h('div', { class: 'planches' }, planches.map((p) => p.el)), el = h('div', { class: 'tirage', role: 'group', tabindex: '0', 'aria-label': nom }, suite, h('p', { class: 'invisible' }, doc.mots.map((m) => m.t).join(' ')));
   async function dessiner(p) {
     const { p: page, l } = doc.pages[p.i], large = p.el.clientWidth; if (!large) return;
-    const voulue = Math.min(2600, Math.round(large * Math.min(devicePixelRatio || 1, 3))); if (Math.abs(voulue - p.faite) < 24) return;
+    const voulue = Math.min(doc.pages.length > 3 ? 1400 : 2600, Math.round(large * Math.min(devicePixelRatio || 1, 3))); if (Math.abs(voulue - p.faite) < 24) return;
     p.faite = voulue; p.tache?.cancel();
     const v = page.getViewport({ scale: voulue / l }), t = document.createElement('canvas'); t.width = Math.round(v.width); t.height = Math.round(v.height);
     p.tache = page.render({ canvas: t, canvasContext: t.getContext('2d', { alpha: false }), viewport: v, annotationMode: 0 });

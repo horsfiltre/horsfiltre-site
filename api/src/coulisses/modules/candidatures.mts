@@ -12,18 +12,20 @@ export type Etape = (typeof ETAPES)[number];
 export type Candidature = { id: string; entreprise: string; poste: string; lien: string | null; etape: Etape; envoyeeLe: string; bougeLe: string; etoffe: number };
 export const DOCUMENTS = ['patch', 'lettre', 'message', 'offre', 'entreprise'] as const;
 export type Documents = Partial<Record<(typeof DOCUMENTS)[number], string>>;
+/** L'offre imprimée par l'équipe, en PDF. Rangée en morceaux sous son empreinte ; seule cette fiche dit qu'elle est complète. */
+export type Impression = { empreinte: string; pages: number; morceaux: number; le: string };
 export const MAXIMUM = 300, ETOFFES = 6;
 /** `c-` la candidature, `d-` ses documents : l'équipe écrit sans gêner le candidat qui change une étape au même moment. */
 export const cleDe = (id: string) => `c-${id}`, cleDocuments = (id: string) => `d-${id}`;
 
 async function tout({ rayon }: ContexteModule) {
-  const [liste, documents] = await Promise.all([rayon.lister<Candidature>('c-'), rayon.lister<Documents>('d-')]);
-  const par = new Map(documents.map((d) => [d.cle.slice(2), d]));
-  return { candidatures: liste.map((f) => ({ ...f.valeur, version: f.version, documents: par.get(f.valeur.id)?.valeur ?? {}, versionDocuments: par.get(f.valeur.id)?.version ?? 0 })).sort((a, b) => b.bougeLe.localeCompare(a.bougeLe)) };
+  const [liste, documents, impressions] = await Promise.all([rayon.lister<Candidature>('c-'), rayon.lister<Documents>('d-'), rayon.lister<Impression>('i-')]);
+  const offres = new Map(impressions.map((f) => [f.cle.slice(2), f.valeur])), par = new Map(documents.map((d) => [d.cle.slice(2), d]));
+  return { candidatures: liste.map((f) => ({ ...f.valeur, version: f.version, documents: par.get(f.valeur.id)?.valeur ?? {}, versionDocuments: par.get(f.valeur.id)?.version ?? 0, impression: offres.get(f.valeur.id) ?? null })).sort((a, b) => b.bougeLe.localeCompare(a.bougeLe)) };
 }
 
 async function ajouter({ rayon, corps, maintenant }: ContexteModule) {
-  const o = objet(corps()), entreprise = ligne(o.entreprise, 80) ?? refuser('Indiquez le nom de l’entreprise.'), poste = ligne(o.poste, 120) ?? refuser('Indiquez le poste.'), lien = lienSur(o.lien), offre = texteLong(o.offre ?? ''), etape = o.etape === 'a_relire' ? 'a_relire' as const : 'envoyee' as const;
+  const o = objet(corps()), entreprise = ligne(o.entreprise, 80) ?? refuser('Indiquez le nom de l’entreprise.'), poste = ligne(o.poste, 120) ?? refuser('Indiquez le poste.'), lien = lienSur(o.lien), etape = o.etape === 'a_relire' ? 'a_relire' as const : 'envoyee' as const;
   if (lien === undefined) return refuser('Ce lien n’a pas l’air juste. Copiez-le depuis l’annonce.');
   const deja = await rayon.lister<Candidature>('c-');
   if (deja.length >= MAXIMUM) return refuser('Votre liste est pleine. Parlez-en à votre accompagnant.', 409, 'trop_de_candidatures');
@@ -31,16 +33,26 @@ async function ajouter({ rayon, corps, maintenant }: ContexteModule) {
   const portees = Array.from({ length: ETOFFES }, (_, i) => deja.filter((f) => f.valeur.etoffe === i).length), etoffe = portees.indexOf(Math.min(...portees));
   const quand = maintenant.toISOString(), id = nouvelIdentifiant();
   const f = await rayon.ecrire<Candidature>(cleDe(id), { id, entreprise, poste, lien, etape, envoyeeLe: quand, bougeLe: quand, etoffe }, 0);
-  // L'annonce disparaît souvent du site de l'entreprise : sa copie, elle, reste ici.
-  const d = offre ? await rayon.ecrire<Documents>(cleDocuments(id), { offre }, 0) : undefined;
-  return { ...f.valeur, version: f.version, documents: d?.valeur ?? {}, versionDocuments: d?.version ?? 0 };
+  return { ...f.valeur, version: f.version, documents: {}, versionDocuments: 0, impression: null };
+}
+
+const MORCEAU_MAX = 100_000, MORCEAUX_MAX = 80, PAR_LECTURE = 24, cleMorceau = (e: string, i: number) => `p-${e}-${String(i).padStart(3, '0')}`;
+const empreinteSure = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : refuser('Ce fichier est abîmé. Recommencez.'));
+const entier = (v: unknown, min: number, max: number) => (Number.isInteger(v) && Number(v) >= min && Number(v) <= max ? Number(v) : refuser('Ce fichier est abîmé. Recommencez.'));
+/** Le PDF revient en plusieurs fois : une réponse de l'API a une taille limitée. */
+async function lireImpression({ rayon, corps }: ContexteModule) {
+  const o = objet(corps()), f = await rayon.lire<Impression>(`i-${String(o.id ?? '').slice(0, 40)}`), de = entier(o.de ?? 0, 0, MORCEAUX_MAX);
+  if (!f) return introuvable('L’offre n’a pas encore été gardée.');
+  const m = await Promise.all(Array.from({ length: Math.max(0, Math.min(PAR_LECTURE, f.valeur.morceaux - de)) }, (_, i) => rayon.lire<string>(cleMorceau(f.valeur.empreinte, de + i))));
+  if (m.some((x) => !x)) return introuvable('L’offre n’est plus entière.');
+  return { ...f.valeur, pdf: m.map((x) => x!.valeur).join(''), suite: de + m.length < f.valeur.morceaux ? de + m.length : null };
 }
 
 export const candidatures: ModuleServeur = {
   id: 'candidatures', etat: 'ouvert', lit: ['cv'],
   aFaire: async (c) => {
     const [{ candidatures: l }, cv] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-')]), lus = new Set(cv.filter((f) => f.valeur.actuelle && !f.valeur.aLire).map((f) => f.valeur.candidatureId));
-    return [...compte(l.filter((x) => x.etape === 'a_relire' && lus.has(x.id)).length, 'Un feu vert à donner', 'feux verts à donner'), ...compte(l.filter((x) => !['a_relire', 'prete', 'refusee', 'signee'].includes(x.etape) && !x.documents.patch).length, 'Un patch à écrire', 'patchs à écrire')];
+    return [...compte(l.filter((x) => x.lien && !x.impression && !['refusee', 'signee'].includes(x.etape)).length, 'Une offre à imprimer', 'offres à imprimer'), ...compte(l.filter((x) => x.etape === 'a_relire' && lus.has(x.id)).length, 'Un feu vert à donner', 'feux verts à donner'), ...compte(l.filter((x) => !['a_relire', 'prete', 'refusee', 'signee'].includes(x.etape) && !x.documents.patch).length, 'Un patch à écrire', 'patchs à écrire')];
   },
   routes: {
     'GET ': tout,
@@ -51,16 +63,36 @@ export const candidatures: ModuleServeur = {
       const r = await rayon.ecrire<Candidature>(cleDe(f.valeur.id), { ...f.valeur, etape, bougeLe: maintenant.toISOString() }, version(o.version));
       return { ...r.valeur, version: r.version };
     },
-    'PUT /offre': async ({ rayon, corps }) => {
-      const o = objet(corps()), offre = texteLong(o.texte) || refuser('Collez le texte de l’annonce.'), id = String(o.id ?? '');
-      if (!(await rayon.lire(cleDe(id)))) return introuvable('Cette candidature n’existe plus.');
-      const avant = await rayon.lire<Documents>(cleDocuments(id)), r = await rayon.ecrire<Documents>(cleDocuments(id), { ...avant?.valeur, offre }, version(o.version));
-      return { documents: r.valeur, versionDocuments: r.version };
-    },
+    'POST /impression': lireImpression,
   },
   equipe: {
     'GET ': tout,
     'POST ': ajouter,
+    'POST /impression': lireImpression,
+    /** Un morceau du PDF. Il s'efface seul si le dépôt n'est jamais terminé. */
+    'PUT /impression/morceau': async ({ rayon, corps, maintenant }) => {
+      const o = objet(corps()), e = empreinteSure(o.empreinte), i = entier(o.i, 0, MORCEAUX_MAX - 1), m = o.morceau;
+      if (!(await rayon.lire(cleDe(String(o.id ?? ''))))) return introuvable('Cette candidature n’existe plus.');
+      if (typeof m !== 'string' || !m || m.length > MORCEAU_MAX || !/^[A-Za-z0-9+/]+={0,2}$/.test(m) || (i === 0 && !m.startsWith('JVBERi'))) return refuser('Ce fichier n’est pas un PDF.');
+      const k = cleMorceau(e, i), f = await rayon.lire(k);
+      await rayon.ecrire(k, m, f?.version ?? 0, Math.floor(maintenant.getTime() / 1000) + 2 * 86_400);
+      return {};
+    },
+    /** Tout est arrivé : les morceaux restent pour de bon, et le candidat voit l'offre. */
+    'PUT /impression': async ({ rayon, corps, maintenant }) => {
+      const o = objet(corps()), e = empreinteSure(o.empreinte), n = entier(o.morceaux, 1, MORCEAUX_MAX), pages = entier(o.pages, 1, 40), texte = texteLong(o.texte ?? ''), id = String(o.id ?? '');
+      if (!(await rayon.lire(cleDe(id)))) return introuvable('Cette candidature n’existe plus.');
+      const m = await Promise.all(Array.from({ length: n }, (_, i) => rayon.lire<string>(cleMorceau(e, i))));
+      if (m.some((x) => !x)) return refuser('Le fichier n’est pas arrivé entier. Recommencez.', 409, 'incomplet');
+      await Promise.all(m.map((x, i) => rayon.ecrire(cleMorceau(e, i), x!.valeur, x!.version)));
+      const avant = await rayon.lire<Impression>(`i-${id}`);
+      await rayon.ecrire<Impression>(`i-${id}`, { empreinte: e, pages, morceaux: n, le: maintenant.toISOString() }, avant?.version ?? 0);
+      const d = await rayon.lire<Documents>(cleDocuments(id)), { offre: _ancienne, ...reste } = d?.valeur ?? {};
+      await rayon.ecrire<Documents>(cleDocuments(id), texte ? { ...reste, offre: texte } : reste, d?.version ?? 0);
+      // La même page peut servir à deux candidatures : on n'efface l'ancienne que si plus personne ne la montre.
+      const vieille = avant?.valeur; if (vieille && vieille.empreinte !== e && !(await rayon.lister<Impression>('i-')).some((x) => x.valeur.empreinte === vieille.empreinte)) await Promise.all(Array.from({ length: vieille.morceaux }, (_, i) => rayon.supprimer(cleMorceau(vieille.empreinte, i))));
+      return {};
+    },
     'PUT /feu-vert': async ({ rayon, corps, maintenant }) => {
       const o = objet(corps()), f = await rayon.lire<Candidature>(cleDe(String(o.id ?? '')));
       if (!f) return introuvable('Cette candidature n’existe plus.');

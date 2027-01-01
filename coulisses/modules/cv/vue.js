@@ -4,7 +4,7 @@ import { ENCRE, drap } from '../../js/etoffe.js';
 import { attendre, calme, vibrer } from '../../js/gestes.js';
 import { casesVides, extraire, faire, pourClaude } from '../../js/latex.js';
 import { depuis } from '../../js/mots.js';
-import { bilan as bilanOffre, completer, DEMANDE, demanderLecture, lireAnalyse, verifier } from '../../js/offre.js';
+import { bilan as bilanOffre, completer, DEMANDE, OFFRE_PAR_LIEN, demanderLecture, lireAnalyse, verifier } from '../../js/offre.js';
 import { cases, comparer, feuille, lire, prechauffer, telecharger, vignette } from '../../js/page.js';
 import { preuves } from '../../js/preuves.js';
 import { bouton, scene, titre } from '../../js/pieces.js';
@@ -63,13 +63,14 @@ async function presse() { try { return await navigator.clipboard.readText(); } c
 
 // ------------------------------------------------------------------------------------------------ préparer : deux gestes
 
-/** @param {{ candidatureId?: string, id?: string, nom: string, etoffe?: number, offre?: string, version?: number, garderOffre?: (t: string) => Promise<unknown>, suite?: (ctx: any) => void }} o */
+/** @param {{ candidatureId?: string, id?: string, nom: string, etoffe?: number, offre?: string, lien?: string | null, version?: number, suite?: (ctx: any) => void }} o */
 function preparer(ctx, d, o) {
   prechauffer();
   const de = d.bases.filter((b) => b.actuelle), cible = { ...o, version: o.version ?? [...d.offres, ...d.bases].find((x) => x.id === (o.candidatureId ?? o.id))?.version ?? 0 }, k = `code:${o.candidatureId ?? o.id}`;
   const H = titre(`Le CV pour ${o.nom}.`), dit = h('p', {}, 'Deux gestes, et la page se fait devant vous.');
   let choisi = o.id ? de.find((b) => b.id === o.id) ?? de[0] : de[0], paquet = null, attendu = 0;
-  const offre = o.offre?.trim() || !o.candidatureId ? null : h('textarea', { class: 'colle', 'aria-label': 'Le texte de l’offre', placeholder: 'D’abord, collez ici le texte de l’offre.' });
+  // L'offre gardée par l'accompagnant si elle est déjà là ; sinon son lien, que Claude ouvre lui-même.
+  const offre = o.offre?.trim() ? `L’OFFRE\n${o.offre.trim()}` : o.lien ? OFFRE_PAR_LIEN(o.lien) : '';
   const un = h('button', { type: 'button', class: 'geste premier', disabled: true }, h('b', {}, 'Tout copier pour Claude'), h('em', {}, '…')), deux = h('button', { type: 'button', class: 'geste', onclick: async () => { const t = await presse(); if (t === null) main(); else if (!t.trim()) ctx.dire('Rien n’est copié. Copiez d’abord la réponse de Claude.'); else lancer(ctx, t, cible, d); } }, h('b', {}, 'Coller sa réponse'), h('em', {}, 'Toute la réponse. On garde le CV.'));
   const groupe = de.length > 1 ? h('div', { class: 'vues', role: 'group', 'aria-label': 'Partir de quel CV' }, de.map((b) => h('button', { type: 'button', 'aria-pressed': String(b === choisi), onclick: (e) => { choisi = b; vibrer(6); [...groupe.children].forEach((x) => x.setAttribute('aria-pressed', String(x === e.currentTarget))); rassembler(); } }, b.domaine))) : null;
   /** Le presse-papiers n'attend pas : tout est rassemblé avant qu'on touche le bouton. */
@@ -78,16 +79,15 @@ function preparer(ctx, d, o) {
     try { const [b, c] = await Promise.all([ctx.api('POST', '/lire', { empreinte: choisi.actuelle.empreinte }), ctx.api('GET', '/consignes')]); if (tour !== attendu) return; paquet = { base: b.code, consignes: c.texte }; un.disabled = false; un.lastChild.textContent = `Votre CV, l’offre et les consignes de ${ctx.moi.accompagnant}`; } catch (e) { if (tour === attendu) un.lastChild.textContent = e.message; }
   }
   un.addEventListener('click', async () => {
-    const t = (offre?.value ?? o.offre ?? '').trim(); if (offre && !t) { offre.focus(); ctx.dire('Il manque le texte de l’offre.'); return; }
-    if (!await copier([paquet.consignes, t ? DEMANDE : '', `MON CV, EN LATEX\n${paquet.base}`, t ? `L’OFFRE\n${t}` : ''].filter(Boolean).join('\n\n'))) { ctx.dire('Votre navigateur a refusé la copie. Réessayez.'); return; }
-    vibrer([8, 40, 16]); if (offre) { cible.offre = o.offre = t; o.garderOffre?.(t).catch((e) => ctx.dire(e.message)); }
+    if (!await copier([paquet.consignes, offre ? DEMANDE : '', `MON CV, EN LATEX\n${paquet.base}`, offre].filter(Boolean).join('\n\n'))) { ctx.dire('Votre navigateur a refusé la copie. Réessayez.'); return; }
+    vibrer([8, 40, 16]);
     H.textContent = 'C’est copié.'; dit.textContent = 'Collez dans Claude. Puis copiez sa réponse, et revenez ici.'; un.classList.remove('premier'); un.firstChild.textContent = 'Copier encore'; deux.classList.add('premier'); gestesEl.classList.add('copie');
   });
   const fichier = h('input', { type: 'file', class: 'invisible', accept: '.tex,.txt,text/plain,text/x-tex', onchange: async () => { const f = fichier.files[0]; if (!f) return; if (!/\.(tex|txt)$/i.test(f.name) || f.size > 200_000) { ctx.dire('Ici, il faut le code : un fichier .tex.'); return; } lancer(ctx, await f.text(), cible, d); fichier.value = ''; } });
   function main() { const z = h('textarea', { class: 'colle grand', 'aria-label': 'La réponse de Claude', placeholder: 'Collez ici toute la réponse de Claude.', spellcheck: 'false', autocapitalize: 'off' }); z.addEventListener('paste', () => setTimeout(() => { if (extraire(z.value).startsWith('\\documentclass')) lancer(ctx, z.value, cible, d); })); ctx.ouvrir('Coller la réponse', scene(ENCRE, o.nom, titre('Collez ici.'), z, bouton('Voir ma page', () => (z.value.trim() ? lancer(ctx, z.value, cible, d) : z.focus())))); z.focus(); }
   const brouillon = ctx.memoire.lire(k), gestesEl = h('div', { class: 'deuxG' }, de.length && d.consignes ? un : null, deux);
   if (!de.length || !d.consignes) { dit.textContent = 'Collez le code LaTeX de votre CV. La page se fait devant vous.'; deux.classList.add('premier'); deux.firstChild.textContent = 'Coller le code'; deux.lastChild.textContent = 'Même avec du texte autour'; } else rassembler();
-  ctx.ouvrir(`Le CV pour ${o.nom}`, scene(o.etoffe ?? ENCRE, o.nom, H, dit, de.length && d.consignes ? [groupe, offre] : null, gestesEl, h('div', { class: 'deux' }, brouillon ? petit('Reprendre le dernier', () => lancer(ctx, brouillon, cible, d)) : null, petit('Coller à la main', main), h('label', { class: 'lien fichier' }, 'Choisir un fichier', fichier))));
+  ctx.ouvrir(`Le CV pour ${o.nom}`, scene(o.etoffe ?? ENCRE, o.nom, H, dit, de.length && d.consignes ? groupe : null, gestesEl, h('div', { class: 'deux' }, brouillon ? petit('Reprendre le dernier', () => lancer(ctx, brouillon, cible, d)) : null, petit('Coller à la main', main), h('label', { class: 'lien fichier' }, 'Choisir un fichier', fichier))));
 }
 
 // ------------------------------------------------------------------------------------------------ la page se fait
@@ -100,7 +100,7 @@ async function lancer(ctx, brut, cible, d) {
     [x] = await Promise.all([faire(brut, (code) => ctx.api('POST', '/fabriquer', { code })), attendre(900)]);
     if (x.ok) doc = c.tenir(await lire(x.pdf));
   } catch (e) {
-    r.partir(); if (c.fini()) return; c.etat.classList.remove('va'); c.etat.textContent = e.statut === undefined ? 'La page n’a pas pu s’afficher. Votre code est gardé.' : e.message; c.bas(bouton('Revenir', () => ctx.fermer(), 'plein doux'), bouton('Réessayer', () => { ctx.fermer(); lancer(ctx, brut, cible, d); })); return;
+    r.partir(); vide.remove(); if (c.fini()) return; c.etat.classList.remove('va'); c.etat.textContent = e.statut === undefined ? 'La page n’a pas pu s’afficher. Votre code est gardé.' : e.message; c.bas(bouton('Revenir', () => ctx.fermer(), 'plein doux'), bouton('Réessayer', () => { ctx.fermer(); lancer(ctx, brut, cible, d); })); return;
   }
   if (c.fini()) { r.partir(); return; }
   c.etat.classList.remove('va'); ctx.memoire.ecrire(k, x.code);

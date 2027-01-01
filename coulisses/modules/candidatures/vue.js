@@ -2,6 +2,7 @@
 import { h } from '../../js/dom.js';
 import { drap } from '../../js/etoffe.js';
 import { affiche, bouton, courrier, lecteur, lecture, papier, scene, titre } from '../../js/pieces.js';
+import { feuille, lire as lirePdf } from '../../js/page.js';
 import { ETAPES, depuis, nuits, quand } from '../../js/mots.js';
 
 const RELANCE_JOURS = 7, FIL = ['envoyee', 'relancee', 'entretien', 'signee'];
@@ -10,7 +11,7 @@ const cvDe = (ctx, c) => ctx.autre('cv')?.offres.find((x) => x.candidatureId ===
 /** Avant l'envoi : ce qui manque encore, dans l'ordre. */
 const avant = (ctx, c) => { const v = cvDe(ctx, c); return v?.proposee ? 'cv_repris' : !v?.actuelle && ['a_relire', 'prete'].includes(c.etape) ? 'cv_absent' : c.etape === 'a_relire' ? 'relecture' : c.etape === 'prete' ? 'feu_vert' : null; };
 const AVANT = { cv_repris: 'CV à confirmer', cv_absent: 'Il manque le CV', relecture: 'En relecture', feu_vert: 'Feu vert' };
-const versCv = (ctx, c) => ctx.demander('cv', 'voir', { candidatureId: c.id, nom: c.entreprise, etoffe: c.etoffe, offre: c.documents.offre ?? '', garderOffre: (texte) => ctx.api('PUT', '/offre', { id: c.id, texte, version: c.versionDocuments }), suite: () => confirme(ctx, c) });
+const versCv = (ctx, c) => ctx.demander('cv', 'voir', { candidatureId: c.id, nom: c.entreprise, etoffe: c.etoffe, offre: c.documents.offre ?? '', lien: c.lien, suite: () => confirme(ctx, c) });
 const sous = (c, e) => (e ? quand(e.debut) : aRelancer(c) ? (c.documents.message ? 'Relance prête' : 'À relancer') : `${ETAPES[c.etape]}${c.etape === 'refusee' ? '' : ` ${depuis(c.bougeLe)}`}`);
 const prochain = (ctx, c) => ctx.autre('entretiens')?.entretiens.find((e) => e.candidatureId === c.id && !e.retour && Date.parse(e.debut) > Date.now());
 
@@ -38,7 +39,7 @@ function dossier(ctx, c, depuisEl) {
     cvGrand ? null : piece('Le CV', v?.actuelle ? `Confirmé ${depuis(v.actuelle.le)}` : 'À ajouter', () => versCv(ctx, c)),
     d.lettre ? piece('La lettre', 'Celle qui l’accompagne', () => lire('La lettre', courrier(d.lettre))) : null,
     d.message && !aRelancer(c) ? piece('Le recruteur', 'Le message à envoyer', () => relancer(ctx, c)) : null,
-    d.offre ? piece('L’offre', 'Gardée ici, même retirée', () => lire('L’offre', papier(d.offre), c.lien ? lien(c.lien) : null)) : c.lien ? h('a', { class: 'piece', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, 'L’offre'), h('em', {}, 'Sur leur site')) : null,
+    c.impression ? piece('L’offre', 'Gardée ici, même retirée', () => relireOffre(ctx, c)) : d.offre ? piece('L’offre', 'Gardée ici, même retirée', () => lire('L’offre', papier(d.offre), c.lien ? lien(c.lien) : null)) : c.lien ? h('a', { class: 'piece', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, 'L’offre'), h('em', {}, 'Sur leur site')) : null,
     d.entreprise ? piece('L’entreprise', 'Ce que d’autres en racontent', () => lire(c.entreprise, papier(d.entreprise))) : null,
     ['a_relire', 'prete'].includes(c.etape) ? null : piece('Où en êtes-vous ?', ETAPES[c.etape], () => avancer(ctx, c)),
   ].filter(Boolean);
@@ -47,6 +48,16 @@ function dossier(ctx, c, depuisEl) {
     h('div', { class: 'tete' }, drap(c.etoffe, c.entreprise), h('div', { class: 'ombre' }), titre(c.entreprise), h('p', {}, `${c.poste}. ${AVANT[a] ?? sous(c, e)}.`)),
     i < 0 ? null : h('ol', { class: 'fil' }, FIL.map((x, k) => h('li', { class: k < i || c.etape === 'signee' ? 'oui' : k === i ? 'ici' : '' }, ETAPES[x]))),
     preparation, h('div', { class: 'pieces' }, pieces)], { depuis: depuisEl });
+}
+/** L'annonce telle qu'elle était, imprimée par l'accompagnant. */
+function relireOffre(ctx, c) {
+  const etat = h('p', { class: 'etatC', role: 'status' }, 'L’offre arrive.'), lieu = h('div', { class: 'lieu' }); let doc;
+  const el = ctx.ouvrir(`L’offre, ${c.entreprise}`, [drap(c.etoffe, c.entreprise, 'fond'), h('div', { class: 'vueA' }, h('h1', { class: 'qui', tabindex: '-1' }, c.entreprise), etat, lieu), c.lien ? h('div', { class: 'bas n1' }, h('a', { class: 'plein doux', href: c.lien, target: '_blank', rel: 'noopener noreferrer' }, 'Voir sur leur site')) : null], { enFermant: () => doc?.fermer() });
+  (async () => {
+    let pdf = '', de = 0; while (de !== null) { const r = await ctx.api('POST', '/impression', { id: c.id, de }); pdf += r.pdf; de = r.suite; }
+    doc = await lirePdf(pdf, { etranger: true }); if (!el.isConnected) { doc.fermer(); return; }
+    lieu.append(feuille(doc, { nom: 'L’offre' }).el); etat.textContent = `Gardée ${depuis(c.impression.le)}. Touchez la page pour l’agrandir.`;
+  })().catch((e) => { etat.textContent = e.statut === undefined ? 'L’offre n’a pas pu s’afficher. Réessayez dans un instant.' : e.message; });
 }
 /** Le CV est confirmé : ce qui se passe ensuite dépend de l'envoi, déjà fait ou pas encore. */
 function confirme(ctx, c) {
@@ -79,13 +90,15 @@ function avancer(ctx, c) {
 
 function ajouter(ctx, el) {
   const garde = ctx.memoire.lire('ajout') ?? {}; let envoyee = Boolean(garde.envoyee);
-  const champ = (nom, k, attributs = {}, balise = 'input') => { const i = h(balise, { id: `c-${k}`, autocomplete: 'off', ...attributs }); i.value = garde[k] ?? ''; return [h('label', { for: `c-${k}` }, nom), i]; };
-  const [l1, entreprise] = champ('Entreprise', 'entreprise', { maxlength: '80' }), [l2, poste] = champ('Poste', 'poste', { maxlength: '120' }), [l3, adresse] = champ('Lien de l’offre, si vous l’avez', 'lien', { type: 'url', inputmode: 'url', placeholder: 'https://' }), [l4, offre] = champ('Le texte de l’offre', 'offre', { maxlength: '20000', placeholder: 'Copiez tout, collez ici. L’annonce peut disparaître, pas votre copie.' }, 'textarea');
+  const champ = (nom, k, attributs = {}) => { const i = h('input', { id: `c-${k}`, autocomplete: 'off', ...attributs }); i.value = garde[k] ?? ''; return [h('label', { for: `c-${k}` }, nom), i]; };
+  const [l1, entreprise] = champ('Entreprise', 'entreprise', { maxlength: '80' }), [l2, poste] = champ('Poste', 'poste', { maxlength: '120' }), [l3, adresse] = champ('Lien de l’offre', 'lien', { type: 'url', inputmode: 'url', placeholder: 'https://' });
   const ou = h('div', { class: 'vues', role: 'group', 'aria-label': 'Où en êtes-vous ?' }, ['À relire d’abord', 'Déjà envoyée'].map((t, i) => h('button', { type: 'button', 'aria-pressed': String(envoyee === Boolean(i)), onclick: () => { envoyee = Boolean(i); [...ou.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))); noter(); } }, t)));
-  const noter = () => ctx.memoire.ecrire('ajout', { entreprise: entreprise.value, poste: poste.value, lien: adresse.value, offre: offre.value, envoyee });
+  const noter = () => ctx.memoire.ecrire('ajout', { entreprise: entreprise.value, poste: poste.value, lien: adresse.value, envoyee });
   const err = h('p', { class: 'erreur', role: 'alert' }), ok = h('button', { class: 'plein' }, 'Continuer');
   ctx.ouvrir('Ajouter une candidature', scene(5, 'Ajouter', titre('Une nouvelle offre.'), h('form', { class: 'champs', novalidate: true, oninput: noter, onsubmit: async (ev) => {
-    ev.preventDefault(); ok.disabled = true; err.textContent = '';
-    try { const c = await ctx.api('POST', '', { entreprise: entreprise.value, poste: poste.value, lien: adresse.value, offre: offre.value, etape: envoyee ? 'envoyee' : 'a_relire' }); ctx.memoire.oublier('ajout'); await ctx.relire(); ctx.fermer(); versCv(ctx, c); } catch (e) { err.textContent = e.message; } finally { ok.disabled = false; }
-  } }, l1, entreprise, l2, poste, l3, adresse, l4, offre, h('p', { class: 'etiquette' }, 'Où en êtes-vous ?'), ou, err, ok)), { depuis: el });
+    ev.preventDefault(); err.textContent = '';
+    if (!adresse.value.trim()) { err.textContent = 'Il manque le lien de l’offre.'; adresse.focus(); return; }
+    ok.disabled = true;
+    try { const c = await ctx.api('POST', '', { entreprise: entreprise.value, poste: poste.value, lien: adresse.value, etape: envoyee ? 'envoyee' : 'a_relire' }); ctx.memoire.oublier('ajout'); await ctx.relire(); ctx.fermer(); versCv(ctx, c); } catch (e) { err.textContent = e.message; } finally { ok.disabled = false; }
+  } }, l1, entreprise, l2, poste, l3, adresse, h('p', { class: 'etiquette' }, 'Où en êtes-vous ?'), ou, err, ok)), { depuis: el });
 }

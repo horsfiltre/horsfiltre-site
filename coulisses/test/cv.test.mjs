@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { casesVides, entier, expliquer, extraire, faire, pourcents } from '../js/latex.js';
 import { bilan, lireAnalyse, verifier } from '../js/offre.js';
-import { cases, comparer } from '../js/page.js';
+import { cases, comparer, completerFlux } from '../js/page.js';
 import { ligneDuMot } from '../../admin/js/atelier.js';
 
 const cv = (...l) => ['\\documentclass{article}', '\\begin{document}', ...l, '\\end{document}'].join('\n');
@@ -24,6 +24,11 @@ test('faire : on répare, on recommence, on raconte ; et une faute inconnue s’
   const r = await faire(cv('\\textbf{A & B'), moteur); assert.ok(r.ok); assert.equal(r.reparations.length, 2); assert.ok(r.reparations.every((x) => x.dit && x.avant && x.apres)); assert.equal(n, 3);
   n = 0; const k = await faire(cv('\\foo'), async () => { n++; return { ok: false, type: 'erreur', ligne: 3, brut: 'Undefined control sequence.' }; }); assert.equal(k.ok, false); assert.equal(k.faute.ligne, 3); assert.equal(n, 1);
   n = 0; assert.equal((await faire('rien', async () => { n++; })).ok, false); assert.equal(n, 0, 'le moteur n’est pas dérangé pour un texte qui n’est pas un CV');
+});
+test('iPhone : un flux sans parcours natif est complété, et rien n’est touché quand il existe', async () => {
+  class Flux { constructor() { this.v = [1, 2]; } getReader() { return { read: async () => (this.v.length ? { done: false, value: this.v.shift() } : { done: true }), releaseLock: () => { this.libre = true; } }; } }
+  completerFlux(Flux); const f = new Flux(), r = []; for await (const x of f) r.push(x); assert.deepEqual(r, [1, 2]); assert.ok(f.libre);
+  const avant = ReadableStream.prototype[Symbol.asyncIterator]; completerFlux(); assert.equal(ReadableStream.prototype[Symbol.asyncIterator], avant);
 });
 test('modèle : une case oubliée se voit, un intervalle ou un crochet d’option non', () => {
   assert.deepEqual(casesVides(cv('\\textbf{[Prénom NOM]}', '\\item[leftmargin=0pt] [Ville]', '% [Ville]', '[sic]')), ['[Prénom NOM]', '[Ville]']);
