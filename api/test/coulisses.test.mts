@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { StockageMemoire, empreinteEmail, identifiantCreneau, nouvelIdentifiant } from '../../shared/src/index.mts';
 import { creerGestionnaire } from '../src/http.mts';
 import { MagasinMemoire, ErreurVersion, rayon } from '../src/coulisses/magasin.mts';
+import { classer, note, servir, type Habitude } from '../src/coulisses/preferes.mts';
+import { creerLecteurCle } from '../src/lambda.mts';
 import { CoffreMemoire } from '../src/coulisses/coffre.mts';
 import { MODULES } from '../src/coulisses/modules/index.mts';
 import type { ModuleServeur } from '../src/coulisses/noyau.mts';
@@ -10,7 +12,7 @@ import { fabriqueLambda, type Fabrique } from '../src/coulisses/fabrique.mts';
 import type { Portier } from '../src/coulisses/portier.mts';
 
 const COULISSES = 'https://coulisses.horsfiltre.fr', ADMIN = 'https://admin.horsfiltre.fr';
-async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme?: boolean; courriel?: boolean; coffre?: CoffreMemoire; fabrique?: Fabrique } = {}) {
+async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme?: boolean; courriel?: boolean; coffre?: CoffreMemoire; fabrique?: Fabrique; banque?: string } = {}) {
   const stockage = new StockageMemoire(), magasin = new MagasinMemoire(), envoyes: string[] = [], codes: string[] = [], journal: Record<string, unknown>[] = [];
   let maintenant = new Date('2027-01-12T10:00:00Z');
   const portier: Portier = {
@@ -28,7 +30,7 @@ async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme
   const g = creerGestionnaire({
     stockage, maintenant: () => maintenant, secretJeton: 'secret-de-test-assez-long-pour-aller', verifierTurnstile: async () => 'valide' as never, prenomDe: async () => 'Ilyas',
     originesAutorisees: ['https://horsfiltre.fr'], originesAdministration: [ADMIN], originesCoulisses: [COULISSES], journal: (e) => journal.push(e),
-    ...(o.ferme ? {} : { coulisses: { magasin, portier, urlCoulisses: COULISSES, inviter: async (c) => { if (o.courriel === false) return false; envoyes.push(c.email); return true; }, ...(o.modules ? { modules: o.modules } : {}), ...(o.fabrique ? { fabrique: o.fabrique } : {}), ...(o.coffre ? { coffre: o.coffre } : {}), ...(o.essayeurs ? { essayeurs: o.essayeurs } : {}) } }),
+    ...(o.ferme ? {} : { coulisses: { magasin, portier, urlCoulisses: COULISSES, inviter: async (c) => { if (o.courriel === false) return false; envoyes.push(c.email); return true; }, ...(o.modules ? { modules: o.modules } : {}), ...(o.banque ? { banque: async () => o.banque } : {}), ...(o.fabrique ? { fabrique: o.fabrique } : {}), ...(o.coffre ? { coffre: o.coffre } : {}), ...(o.essayeurs ? { essayeurs: o.essayeurs } : {}) } }),
   });
   const appel = async (methode: string, chemin: string, corps?: unknown, x: { cookie?: string; origine?: string; admin?: boolean; ip?: string; requete?: Record<string, string> } = {}) => {
     const r = await g({ methode, chemin, requete: x.requete ?? {}, entetes: { origin: x.origine ?? (x.admin ? ADMIN : COULISSES), 'content-type': 'application/json' }, corps: corps === undefined ? null : JSON.stringify(corps), cookies: x.cookie ? [x.cookie] : [], ip: x.ip ?? '203.0.113.5', idRequete: 'r', ...(x.admin ? { identite: { sub: 'a', groupes: ['administrateurs'] } } : {}) });
@@ -387,7 +389,7 @@ test('fichiers : le vrai type est lu dans les octets, et un faux ne reste nulle 
   assert.equal((await moi('POST', '', { envoi: 'abcdefgh1', piece: { nature: 'voix', depot: v.d.depot } })).json.id, v.r.json.id, 'un renvoi n’en fait pas deux');
   for (const [nature, octets, plus] of [['document', '<html>', { nom: 'cv.pdf' }], ['document', 'PK\x03\x04', { nom: 'cv.exe' }], ['photo', '<svg>', {}], ['photo', '%PDF-', {}], ['voix', '%PDF-', {}], ['document', 'MZ', { nom: 'a.docx' }]] as const) { const r = await envoyer(nature, octets, `refus-${nature}-${octets.length}${Object.keys(plus).length}`, plus); assert.equal(r.r.statut, 422, octets); }
   assert.equal((await envoyer('photo', '', 'abcdefgh3')).r.statut, 409); assert.equal(coffre.objets.size, 1);
-  assert.equal((await moi('POST', '/depot', { nature: 'video' })).statut, 422);
+  assert.equal((await moi('POST', '/depot', { nature: 'autre' })).statut, 422);
   // Un autre candidat ne prend pas ce dépôt, même en connaissant son numéro.
   const d = (await moi('POST', '/depot', { nature: 'photo' })).json; coffre.objets.set(d.champs.key, o('\xff\xd8\xff'));
   assert.equal((await m.appel('POST', A(autre), { envoi: 'abcdefgh4', piece: { nature: 'photo', depot: d.depot } }, admin)).statut, 409);
@@ -430,6 +432,49 @@ test('stickers : on crée, on retrouve, on reprend celui de l’autre, et chacun
   assert.deepEqual((await mes(lina)).map((s: any) => s.id), [ordre[1], ordre[0]]);
 });
 
+test('banque : la clé suffit à l’ouvrir, et aucune adresse étrangère ne passe', async () => {
+  let n = 0, valeur: string | undefined, heure = 0; const lire = creerLecteurCle({ send: async () => { n++; return { Parameters: valeur ? [{ Value: valeur }] : [] }; } }, '/x', () => heure, () => {});
+  assert.equal(await lire(), undefined); valeur = 'cle-de-la-banque'; assert.equal(await lire(), undefined); assert.equal(n, 1); heure = 300_001; assert.equal(await lire(), 'cle-de-la-banque');
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), u = '/v1/coulisses/m/messages'; assert.ok(id);
+  assert.deepEqual((await m.appel('GET', `${u}/banque`, undefined, { cookie })).json, { cle: null, connus: {} });
+  const bon = { nature: 'banque', genre: 'gifs', slug: 'good-job-42', url: 'https://static.klipy.com/ii/a/b.webp', l: 300, h: 200, titre: 'Bravo' }, envoyer = (piece: object, k: string) => m.appel('POST', u, { envoi: `banque-${k}`, piece }, { cookie });
+  const r = await envoyer(bon, '1'); assert.equal(r.statut, 200); assert.deepEqual(r.json.piece, bon);
+  for (const url of ['https://klipy.com.pirate.fr/a.webp', 'http://static.klipy.com/a.webp', 'https://pirate.fr/?static.klipy.com', 'https://a@static.klipy.com/a', 'https://staticklipy.com/a', 'javascript:alert(1)', '', 4]) assert.equal((await envoyer({ ...bon, url }, '2')).statut, 422, String(url));
+  assert.equal((await envoyer({ ...bon, slug: '../a' }, '3')).statut, 422); assert.equal((await envoyer({ ...bon, genre: 'ads' }, '3')).statut, 422);
+  assert.equal((await m.appel('GET', `${u}/piece`, undefined, { cookie, requete: { id: r.json.id } })).statut, 404); assert.equal((await m.appel('PUT', `${u}/supprimer`, { id: r.json.id }, { cookie })).statut, 200, 'sans coffre aussi');
+});
+test('préférés : les fidèles restent, une rafale ne gagne pas, ce qui ne sert plus s’efface', () => {
+  const J = 86_400_000, t0 = Date.parse('2027-01-01T12:00:00Z'), a = (j: number) => new Date(t0 + j * J), suite = (jours: number[], avec: (i: number) => string = () => 'lina') => jours.reduce<Habitude | undefined>((h, j, i) => servir(h, a(j), avec(i)), undefined)!;
+  const fidele = suite(Array.from({ length: 50 }, (_, i) => i)), rafale = suite(Array.from({ length: 30 }, (_, i) => 63 + i / 1440)), une = suite([64]), troisFois = suite([62, 63, 64]);
+  assert.ok(note(fidele, a(64)) > note(une, a(64)), 'deux semaines sans servir : un seul envoi ne le détrône pas');
+  assert.ok(note(troisFois, a(64)) > note(rafale, a(64)), 'trois jours de suite valent mieux que trente d’un coup'); assert.equal(rafale.fois, 1);
+  assert.ok(note(troisFois, a(64)) < note(fidele, a(50)) && note(fidele, a(64 + 30)) < note(troisFois, a(64)), 'et le nouveau finit par passer devant');
+  assert.ok(note(suite([0, 1, 2, 3], (i) => `c${i}`), a(4)) > note(suite([0, 1, 2, 3]), a(4)), 'plusieurs discussions comptent davantage'); assert.ok(suite(Array(40).fill(0).map((_, i) => i), (i) => `c${i}`).avec!.length <= 6);
+  const l = [{ n: 'fidele', le: a(49).toISOString(), usage: fidele }, { n: 'une', le: a(64).toISOString(), usage: une }, { n: 'neuf', le: a(65).toISOString() }, { n: 'trois', le: a(64).toISOString(), usage: troisFois }];
+  const r = classer(l, a(65), 8); assert.deepEqual([r.preferes.map((x) => x.n), r.autres.map((x) => x.n)], [['trois', 'fidele'].sort((x, y) => note(l.find((z) => z.n === y)!.usage, a(65)) - note(l.find((z) => z.n === x)!.usage, a(65))), ['neuf', 'une']]);
+  assert.equal(classer(l, a(900), 8).preferes.length, 0, 'deux ans après, plus personne'); assert.equal(classer(l, a(65), 1).preferes.length, 1);
+});
+test('préférés : une seule mémoire pour toutes les discussions de l’équipe, et chacun la sienne', async () => {
+  const coffre = new CoffreMemoire(), m = await monde({ coffre, banque: 'cle-de-la-banque' }), lina = await m.ouvrir(), nora = await m.ouvrir('Nora'), A = (x: string) => `/v1/admin/candidats/${x}/m/messages`; let k = 0;
+  const creer = async (t: string) => { const d = (await m.appel('POST', `${A(lina)}/depot`, { nature: 'sticker' }, admin)).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from(`\x89PNG\r\n\x1a\n${t}`, 'latin1')), type: '', analyse: 'attente' }); return (await m.appel('POST', A(lina), { envoi: `pref-${++k}00`, piece: { nature: 'sticker', depot: d.depot } }, admin)).json.piece.sticker; };
+  const envoyer = (x: string, piece: object) => m.appel('POST', A(x), { envoi: `pref-${++k}00`, piece }, admin), voir = async (x: string) => (await m.appel('GET', `${A(x)}/stickers`, undefined, admin)).json.stickers;
+  const a = await creer('a'), b = await creer('b'), c = await creer('c'); for (let i = 0; i < 3; i++) { m.avancer(3_600_000); await envoyer(i % 2 ? nora : lina, { nature: 'sticker', sticker: a }); }
+  for (const x of [lina, nora]) { const l = await voir(x); assert.deepEqual([l[0].id, l[0].prefere, l.slice(1).some((s: any) => s.prefere)], [a, true, false]); assert.deepEqual(new Set(l.slice(1).map((s: any) => s.id)), new Set([b, c])); }
+  const gif = (n: number) => ({ nature: 'banque', genre: 'gifs', slug: `gif-${n}`, url: `https://static.klipy.com/${n}.webp`, vue: `https://static.klipy.com/${n}-p.webp` });
+  for (const n of [1, 2, 2]) { m.avancer(3_600_000); await envoyer(lina, gif(n)); }
+  assert.deepEqual((await m.appel('GET', `${A(nora)}/banque`, undefined, admin)).json.connus, { stickers: [], gifs: [gif(2), gif(1)], clips: [] });
+  for (let n = 10; n < 80; n++) { m.avancer(3_600_000); await envoyer(lina, gif(n)); }
+  assert.equal((await m.appel('GET', `${A(nora)}/banque`, undefined, admin)).json.connus.gifs.length, 12);
+  const cookie = await m.entrer(); assert.deepEqual((await m.appel('GET', '/v1/coulisses/m/messages/banque', undefined, { cookie })).json.connus.gifs, []);
+  assert.equal((await envoyer(lina, { ...gif(1), vue: 'https://pirate.fr/a' })).statut, 422);
+});
+test('vidéos : le vrai type est lu, et le temps de parole n’est compté que pour les vocaux', async () => {
+  const coffre = new CoffreMemoire(), m = await monde({ coffre }); await m.ouvrir(); const cookie = await m.entrer(), u = '/v1/coulisses/m/messages';
+  const envoyer = async (octets: string, k: string) => { const d = (await m.appel('POST', `${u}/depot`, { nature: 'video' }, { cookie })).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from(octets, 'latin1')), type: '', analyse: 'attente' }); return m.appel('POST', u, { envoi: `video-${k}`, piece: { nature: 'video', depot: d.depot, duree: 12.4, l: 720, h: 1280 } }, { cookie }); };
+  for (const [o, t] of [['\0\0\0\x14ftypqt  \0\0\0\0', 'video/quicktime'], ['\0\0\0\x18ftypmp42\0\0\0\0', 'video/mp4'], ['\x1a\x45\xdf\xa3aaaaaaaaaaaa', 'video/webm']] as const) { const r = await envoyer(o, t.replace('/', '-')); assert.equal(r.statut, 200); assert.deepEqual([r.json.piece.type, r.json.piece.duree, r.json.piece.h], [t, 12, 1280]); }
+  assert.equal((await envoyer('<html>..........', 'faux')).statut, 422);
+  assert.equal((await m.appel('GET', '/v1/admin/usage', undefined, { admin: true })).json.at?.(0)?.mois?.candidat?.voix ?? 0, 0);
+});
 test('fichiers : sans coffre, les mots passent toujours ; avec, aucun quota, mais on voit qui utilise quoi', async () => {
   const u = '/v1/coulisses/m/messages', s = await monde(); await s.ouvrir(); const c1 = await s.entrer();
   assert.equal((await s.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c1 })).statut, 503); assert.equal((await s.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie: c1 })).statut, 200);

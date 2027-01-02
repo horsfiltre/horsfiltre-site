@@ -24,6 +24,7 @@ export const MONDES = {
   ruban: ['Ruban', '#b03a8c', '#3a58c8', '#20203a', '#02010c'],
   carre: ['Hors cadre', '#2a6fc0', '#1f5c94', '#182030', '#010206'],
 };
+const SANS_BULLE = ['photo', 'sticker', 'video', 'banque'];
 const REACTIONS = ['❤️', '😂', '😭', '🔥', '👍', '🙏'];
 
 // ------------------------------------------------------------------------------------------ les mots, sans toucher à la page
@@ -62,7 +63,7 @@ export const ranger = (recus, attente, moi) => {
 export const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const poids = (o) => (o >= 1e6 ? `${(o / 1e6).toFixed(1).replace('.', ',')}\u00a0Mo` : `${Math.max(1, Math.round(o / 1e3))}\u00a0Ko`);
 /** Ce qu'on dit d'un message quand on ne montre pas tout. */
-export const enBref = (m) => (!m || m.supprime ? 'Message supprimé' : m.piece ? { voix: `Vocal, ${minutes(m.piece.duree ?? 0)}`, photo: 'Photo', sticker: 'Sticker', document: m.piece.nom }[m.piece.nature] : m.texte);
+export const enBref = (m) => (!m || m.supprime ? 'Message supprimé' : m.piece ? { voix: `Vocal, ${minutes(m.piece.duree ?? 0)}`, photo: 'Photo', sticker: 'Sticker', video: m.piece.duree ? `Vidéo, ${minutes(m.piece.duree)}` : 'Vidéo', banque: m.piece.genre === 'stickers' ? 'Sticker' : m.piece.genre === 'clips' ? 'Extrait' : 'GIF', document: m.piece.nom }[m.piece.nature] : m.texte);
 /** Une onde de `n` barres, quelle que soit la longueur du vocal. */
 export function onde(mesures, n = 40) {
   if (!mesures.length) return Array(n).fill(8);
@@ -80,7 +81,7 @@ export function jourDe(iso, maintenant = new Date()) {
 // ------------------------------------------------------------------------------------------ l'écran
 
 const SVG = 'http://www.w3.org/2000/svg';
-const TRAITS = { envoi: 'M12 20V5M5.5 11 12 4.5 18.5 11', sourire: 'M12 3a9 9 0 1 0 .01 0M8 14.5q4 4.5 8 0M9 9.5v.01M15 9.5v.01', loupe: 'M10.5 4a6.5 6.5 0 1 0 .01 0M15.5 15.5l5 5', non: 'M6 6l12 12M18 6 6 18', micro: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', plus: 'M12 5v14M5 12h14', jeter: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', jouer: 'M8 5.5v13l10.5-6.5z', pause: 'M8.5 6v12M15.5 6v12', fichier: 'M14 3H8a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8zM14 3v5h5', photo: 'M7 5h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4zM12 9a3.5 3.5 0 1 0 .01 0' };
+const TRAITS = { envoi: 'M12 20V5M5.5 11 12 4.5 18.5 11', sourire: 'M12 3a9 9 0 1 0 .01 0M8 14.5q4 4.5 8 0M9 9.5v.01M15 9.5v.01', loupe: 'M10.5 4a6.5 6.5 0 1 0 .01 0M15.5 15.5l5 5', non: 'M6 6l12 12M18 6 6 18', micro: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', plus: 'M12 5v14M5 12h14', jeter: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', jouer: 'M8 5.5v13l10.5-6.5z', muet: 'M4 10v4h3l5 4V6L7 10zM16 9.5l5 5M21 9.5l-5 5', sonore: 'M4 10v4h3l5 4V6L7 10zM15.5 9a4.2 4.2 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', pause: 'M8.5 6v12M15.5 6v12', fichier: 'M14 3H8a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8zM14 3v5h5', photo: 'M7 5h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4zM12 9a3.5 3.5 0 1 0 .01 0' };
 function trait(nom) {
   const s = document.createElementNS(SVG, 'svg'), p = document.createElementNS(SVG, 'path');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', TRAITS[nom]); s.append(p);
@@ -113,13 +114,13 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   const loupe = h('button', { type: 'button', 'aria-label': 'Chercher dans la conversation', 'aria-expanded': 'false' }, trait('loupe'));
   const tete = h('header', { class: 'cv-tete' }, h('div', {}, h('button', { type: 'button', class: 'cv-rond', 'aria-label': 'Changer l’ambiance', onclick: () => ambiances() }, graphemes(autre || '·')[0].toLocaleUpperCase('fr')), h('div', { class: 'cv-nom' }, h(plein ? 'h1' : 'h3', { tabindex: '-1' }, autre), etat), loupe), champCherche);
   const texte = h('textarea', { rows: '1', placeholder: `Écrire à ${autre}`, 'aria-label': `Écrire à ${autre}`, maxlength: '4000' });
-  const sourire = h('button', { type: 'button', 'aria-label': 'Emojis et stickers', 'aria-expanded': 'false' }, trait('sourire')), envoi = h('button', { type: 'button', class: 'cv-envoi' }), plus = h('button', { type: 'button', class: 'cv-plus', 'aria-label': 'Ajouter une photo ou un fichier', 'aria-expanded': 'false' }, trait('plus'));
+  const sourire = h('button', { type: 'button', 'aria-label': 'Emojis et stickers', 'aria-expanded': 'false' }, trait('sourire')), envoi = h('button', { type: 'button', class: 'cv-envoi' }), plus = h('button', { type: 'button', class: 'cv-plus', 'aria-label': 'Ajouter une photo, une vidéo ou un fichier', 'aria-expanded': 'false' }, trait('plus'));
   const ajout = h('div', { class: 'cv-ajout', hidden: true }), prise = h('div', { class: 'cv-prise', hidden: true });
   const sur = h('div', { class: 'cv-sur', hidden: true }), idees = h('div', { class: 'cv-idees', hidden: true }), pano = h('div', { class: 'cv-pano', hidden: true }), pluie = h('div', { class: 'cv-pluie', 'aria-hidden': 'true' });
   const pied = h('form', { class: 'cv-pied' }, idees, h('div', { class: 'cv-saisie' }, plus, h('div', { class: 'cv-boite' }, sur, h('div', {}, texte, sourire)), prise, envoi), ajout, pano);
   const el = h('section', { class: `conv${plein ? ' plein-e' : ''}${clair ? ' clair' : ''}` }, fil, tete, pied, pluie);
 
-  const retenir = () => memoire.ecrire('attente', attente.filter((a) => !a.piece || a.piece.sticker));
+  const retenir = () => memoire.ecrire('attente', attente.filter((a) => !a.piece || a.piece.sticker || a.piece.nature === 'banque'));
   // --- les messages
   // Après un envoi, on reste en bas le temps que tout se pose (le panneau se ferme, l'image arrive), sauf si le doigt reprend la main.
   let colle = 0;
@@ -138,7 +139,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     const mien = m.de === moi, bout = !apres || apres.de !== m.de || jourDe(apres.le) !== jourDe(m.le), neuf = !avant || avant.de !== m.de, c = m.cite ? trouver(m.cite) : null, rx = Object.values(m.reactions ?? {});
     const echec = m.attend && refus === m.id.slice(8), cle = JSON.stringify([m, bout, neuf, cherche, c && enBref(c), echec, jourDe(m.le)]), deja = lignes.get(m.id);
     if (deja?.cle === cle) return deja.el;
-    const b = h('div', { class: `cv-b${!m.supprime && (['photo', 'sticker'].includes(m.piece?.nature) || seuls(m.texte)) ? ' nu' : ''}${['photo', 'sticker'].includes(m.piece?.nature) ? ' ph' : ''}`, tabindex: '0', role: 'group', 'aria-label': `${mien ? 'Vous' : autre}, ${heureDe(m.le)}` },
+    const b = h('div', { class: `cv-b${!m.supprime && (SANS_BULLE.includes(m.piece?.nature) || seuls(m.texte)) ? ' nu' : ''}${SANS_BULLE.includes(m.piece?.nature) ? ' ph' : ''}`, tabindex: '0', role: 'group', 'aria-label': `${mien ? 'Vous' : autre}, ${heureDe(m.le)}` },
       m.cite ? h('button', { type: 'button', class: 'cv-cite', onclick: () => aller(m.cite) }, h('b', {}, c?.de === moi ? 'Vous' : autre), enBref(c)) : null,
       corps(m), bout || m.modifie ? h('time', { datetime: m.le }, `${heureDe(m.le)}${m.modifie ? ', modifié' : ''}`) : null, rx.length ? h('span', { class: 'cv-rx', 'aria-label': `Réactions : ${rx.join(' ')}` }, [...new Set(rx)].join('')) : null);
     const e = h('div', { class: `cv-m${mien ? ' moi' : ''}${bout ? ' bout' : ''}${neuf ? ' neuf' : ''}${rx.length ? ' a-rx' : ''}${m.garde ? ' garde' : ''}${m.attend ? ' attend' : ''}` }, b, echec ? h('button', { type: 'button', class: 'cv-refus', onclick: () => reprendre(m) }, m.piece ? 'Pas parti. Touchez pour l’enlever.' : 'Pas parti. Touchez pour le reprendre.') : null);
@@ -204,12 +205,13 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       while (attente.length && vivant) {
         const a = attente[0]; if (refus === a.envoi) break;
         let m;
-        try { m = await api('POST', '', { ...(a.piece ? { piece: a.piece.sticker ? a.piece : { ...a.piece, depot: await deposer(a) } } : { texte: a.texte }), envoi: a.envoi, ...(a.cite ? { cite: a.cite } : {}) }); }
+        try { m = await api('POST', '', { ...(a.piece ? { piece: a.piece.sticker || a.piece.nature === 'banque' ? a.piece : { ...a.piece, depot: await deposer(a) } } : { texte: a.texte }), envoi: a.envoi, ...(a.cite ? { cite: a.cite } : {}) }); }
         catch (e) { if (e.code === 'fichier_absent' && !a.refait) { a.depot = null; a.refait = true; continue; } if (e.statut >= 400 && e.statut < 500 && e.statut !== 401 && e.statut !== 429) { refus = a.envoi; dire(e.message); dessiner(); break; } throw e; }
         const l = lignes.get(`attente-${a.envoi}`); lignes.delete(`attente-${a.envoi}`);
         attente = attente.filter((x) => x.envoi !== a.envoi); retenir(); connus.add(m.id);
         if (!trouver(m.id)) recus = [...recus, m];
-        if (m.piece?.sticker) miens = null; // la collection a changé d'ordre, ou gagné une image
+        if (m.piece?.sticker) { if (miens) miens.le = 0; if (!panneau) lireMiens().catch(() => {}); } // les préférés ont bougé : prêts pour la prochaine ouverture
+        if (m.piece?.nature === 'banque') lireBanque().catch(() => {});
         if (l) l.el.classList.remove('attend');
         dessiner();
       }
@@ -262,7 +264,8 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     const envoiM = m.attend ? m.id.slice(8) : m.id.slice(25);
     let o = objets.get(envoiM);
     if (!o) {
-      o = { m, url: blobs.get(envoiM)?.url ?? null, pris: blobs.has(envoiM) ? Infinity : 0 };
+      const la = blobs.get(envoiM)?.url ?? m.piece.url; // celui de la banque vient toujours de chez elle
+      o = { m, url: la ?? null, pris: la ? Infinity : 0 };
       /** L'adresse de lecture, demandée une fois, refaite avant qu'elle n'expire. */
       o.lien = async () => {
         if (o.url && (o.pris === Infinity || Date.now() - o.pris < LIEN_MS)) return o.url;
@@ -270,7 +273,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
         o.demande ??= api('GET', `/piece?id=${encodeURIComponent(o.m.id)}`).finally(() => { o.demande = null; });
         const x = await o.demande; o.etat = x.etat; if (x.url) { o.url = x.url; o.pris = Date.now(); } return x.url ?? null;
       };
-      ({ voix: vocal, photo: image, sticker: collant, document: papier })[m.piece.nature](o); voyant.observe(o.el); objets.set(envoiM, o);
+      ({ voix: vocal, photo: image, sticker: collant, video: film, banque: publique, document: papier })[m.piece.nature](o); voyant.observe(o.el); objets.set(envoiM, o);
     }
     o.m = m; o.el.classList.toggle('part', Boolean(m.attend)); o.suivre?.();
     return o.el;
@@ -292,6 +295,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       temps.textContent = va ? `${String(vitesse).replace('.', ',')}×` : minutes(o.place > 0 ? o.place : duree);
     };
     o.lancer = async () => {
+      taireClip();
       if (ecoute && ecoute !== o) { const avant = ecoute; son.pause(); ecoute = null; avant.peindre(); }
       let u = o.url && (o.pris === Infinity || Date.now() - o.pris < LIEN_MS) ? o.url : null;
       try {
@@ -325,6 +329,44 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     im.addEventListener('error', () => { if (essais++ < 1) { o.url = null; o.pris = 0; im.removeAttribute('src'); o.el.voir(); } });
     o.avance = (p) => { const a = o.el.querySelector('.cv-avance'); a.hidden = p >= 1; a.textContent = `${Math.round(p * 100)} %`; };
     if (o.url) im.src = o.url;
+  }
+  /** « Réduire les animations » : l'image s'arrête sur son premier instant. */
+  const figer = (im) => { if (calme()) im.addEventListener('load', () => { const c = h('canvas', { width: im.naturalWidth, height: im.naturalHeight, 'aria-hidden': 'true' }); c.getContext('2d').drawImage(im, 0, 0); im.replaceWith(c); }, { once: true }); };
+  /** Une vidéo montre sa première image. On la touche : elle s'ouvre en grand, avec ses commandes. */
+  function film(o) {
+    const { l, h: haut, duree } = o.m.piece, v = h('video', { preload: 'metadata', playsinline: true, tabindex: '-1', 'aria-hidden': 'true' }); v.muted = true;
+    if (l && haut) v.style.aspectRatio = `${l} / ${haut}`;
+    const marque = h('span', { class: 'cv-marque', 'aria-hidden': 'true' }, trait('jouer'), duree ? minutes(duree) : ''), avance = h('span', { class: 'cv-avance', hidden: true });
+    o.el = h('button', { type: 'button', class: 'cv-photo cv-film', 'aria-label': `Lire la vidéo${o.m.de === moi ? '' : ` de ${autre}`}${duree ? `, ${minutes(duree)}` : ''}`, onclick: async () => {
+      try {
+        const u = await o.lien(); if (!u) { dire('Cette vidéo arrive. Encore un instant.'); return; }
+        pauser(); taireClip(); const grand = h('video', { src: u, controls: true, autoplay: true, playsinline: true });
+        grand.addEventListener('error', () => grand.replaceWith(h('p', {}, 'Cette vidéo ne se lit pas ici. ', h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, 'L’ouvrir à part'))), { once: true });
+        const fermer = fenetre('La vidéo', 'cv-menu cv-grande', o.el, h('button', { type: 'button', class: 'cv-fermer', 'aria-label': 'Fermer la vidéo', onclick: () => fermer() }, trait('non')), grand); fermer.el.auDepart = () => grand.pause();
+      } catch (e) { dire(e.message); }
+    } }, v, marque, avance);
+    o.el.voir = async () => { if (v.src) return; try { const u = await o.lien(); if (u) v.src = `${u}#t=0.1`; } catch { /* au prochain passage */ } };
+    v.addEventListener('loadedmetadata', () => { if (enBas()) descendre(); });
+    o.avance = (p) => { avance.hidden = p >= 1; marque.hidden = p < 1; avance.textContent = `${Math.round(p * 100)} %`; };
+    o.suivre = () => { if (!o.m.attend && !v.src) o.el.voir(); };
+    if (o.url) v.src = `${o.url}#t=0.1`;
+  }
+  // Un extrait tourne sans bruit. On le touche : il reprend au début, avec le son. Un seul à la fois, et jamais par-dessus un vocal.
+  let clip = null; const taireClip = () => { clip?.taire(); clip = null; };
+  function publique(o) {
+    const p = o.m.piece, nom = p.titre || enBref(o.m);
+    if (o.m.de !== moi && !cleBanque && !cleDemandee) { cleDemandee = true; lireBanque().catch(() => {}); } // pour pouvoir le signaler
+    if (p.genre !== 'clips') {
+      const im = h('img', { alt: nom, decoding: 'async', draggable: 'false' }); if (p.l && p.h) { im.width = p.l; im.height = p.h; }
+      o.el = h('button', { type: 'button', class: p.genre === 'stickers' ? 'cv-sticker' : 'cv-photo cv-gif', 'aria-label': nom, onclick: () => { if (!o.m.attend) menu(o.m.id, o.el); } }, im);
+      figer(im); im.addEventListener('load', () => { if (enBas()) descendre(); }); im.addEventListener('error', () => im.replaceWith(h('span', { class: 'cv-parti' }, 'Plus disponible')), { once: true }); im.src = p.url; return;
+    }
+    const v = h('video', { src: p.url, loop: true, playsinline: true, preload: 'metadata', tabindex: '-1', 'aria-hidden': 'true' }), marque = h('span', { class: 'cv-marque', 'aria-hidden': 'true' }, trait('muet')); v.muted = true;
+    if (p.l && p.h) v.style.aspectRatio = `${p.l} / ${p.h}`;
+    const dort = () => { v.muted = true; if (calme()) v.pause(); marque.replaceChildren(trait('muet')); o.el.setAttribute('aria-label', `Écouter : ${nom}`); };
+    o.el = h('button', { type: 'button', class: 'cv-photo cv-clip', onclick: () => { if (clip === o) { taireClip(); return; } pauser(); taireClip(); clip = o; v.currentTime = 0; v.muted = false; marque.replaceChildren(trait('sonore')); o.el.setAttribute('aria-label', `Couper le son : ${nom}`); v.play().catch(() => taireClip()); } }, v, marque);
+    o.taire = dort; dort(); o.el.voir = () => { if (!calme() && v.paused) v.play().catch(() => {}); };
+    v.addEventListener('loadedmetadata', () => { if (enBas()) descendre(); }); v.addEventListener('error', () => v.replaceWith(h('span', { class: 'cv-parti' }, 'Plus disponible')), { once: true });
   }
   /** Un sticker se touche : on peut le garder, y répondre, y réagir. */
   function collant(o) {
@@ -401,7 +443,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
 
   // --- photos et fichiers
   const CHOIX_FICHIER = '.pdf,.docx,.xlsx,.pptx,image/jpeg,image/png,image/webp', COTE_MAX = 1600, LOURD = 200 * 1024 * 1024;
-  const fPhoto = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true }), fFichier = h('input', { type: 'file', accept: CHOIX_FICHIER, hidden: true });
+  const fPhoto = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true }), fFichier = h('input', { type: 'file', accept: CHOIX_FICHIER, hidden: true });
   /** Le téléphone allège la photo, et le lieu où elle a été prise disparaît avec. */
   async function alleger(f) {
     const im = await createImageBitmap(f, { imageOrientation: 'from-image' }), k = Math.min(1, COTE_MAX / Math.max(im.width, im.height)), c = Object.assign(h('canvas'), { width: Math.max(1, Math.round(im.width * k)), height: Math.max(1, Math.round(im.height * k)) }), g = c.getContext('2d');
@@ -411,13 +453,16 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   async function envoyerFichiers(l) {
     for (const f of [...l].slice(0, 10)) {
       if (f.type.startsWith('image/') && !/svg/.test(f.type)) { try { const { blob, ...t } = await alleger(f); joindre(blob, { nature: 'photo', ...t }); } catch { dire('Cette photo ne s’ouvre pas. Essayez-en une autre.'); } }
-      else if (!/\.(pdf|docx|xlsx|pptx)$/i.test(f.name)) dire('Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.');
+      else if (f.type.startsWith('video/')) {
+        if (f.size > LOURD) { dire('Cette vidéo est trop lourde. 200 Mo au plus.'); continue; }
+        try { const { mesurer, sansLieu } = await import('./video.js'), b = await sansLieu(f), u = URL.createObjectURL(b), t = await mesurer(u); URL.revokeObjectURL(u); joindre(b, { nature: 'video', ...t }); } catch { dire('Cette vidéo ne s’ouvre pas. Essayez-en une autre.'); }
+      } else if (!/\.(pdf|docx|xlsx|pptx)$/i.test(f.name)) dire('Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.');
       else if (f.size > LOURD) dire('Ce fichier est trop lourd. 200 Mo au plus.');
       else joindre(f, { nature: 'document', nom: f.name.slice(0, 120) });
     }
   }
   for (const f of [fPhoto, fFichier]) f.addEventListener('change', () => { const l = [...f.files]; f.value = ''; envoyerFichiers(l); });
-  ajout.append(...[['photo', 'Photo', fPhoto], ['fichier', 'Fichier', fFichier]].map(([t, n, f]) => h('button', { type: 'button', onclick: () => f.click() }, h('i', {}, trait(t)), n)), fPhoto, fFichier);
+  ajout.append(...[['photo', 'Photo, vidéo', fPhoto], ['fichier', 'Fichier', fFichier]].map(([t, n, f]) => h('button', { type: 'button', onclick: () => f.click() }, h('i', {}, trait(t)), n)), fPhoto, fFichier);
   function ouvrirAjout(oui) { if (oui && panneau) ouvrirPano(false); ajout.hidden = !oui; plus.setAttribute('aria-expanded', String(oui)); if (oui) { texte.blur(); ajout.querySelector('button').focus({ preventScroll: true }); } }
 
   /** Vide le champ, et ce qui était au-dessus. */
@@ -466,11 +511,12 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     const faire = (chemin, corpsR, mot) => { api('PUT', chemin, { id, ...corpsR }).then((r) => { remplacer(r); if (mot) dire(mot); }, (e) => dire(e.message)); };
     fermer = fenetre('Ce message', 'cv-menu', b,
       h('div', { class: 'cv-rs' }, REACTIONS.map((r) => h('button', { type: 'button', 'aria-label': `Réagir ${r}`, 'aria-pressed': String(actuel === r), onclick: () => { fermer(); reagir(id, actuel === r ? null : r); } }, r)), h('button', { type: 'button', class: 'cv-autre', 'aria-label': 'Choisir un autre emoji', onclick: () => { fermer(); pourQui = id; ouvrirPano(true); } }, '+')),
-      m.piece?.nature === 'sticker' && objets.get(m.id.slice(25))?.url ? h('img', { class: 'cv-ap-s', src: objets.get(m.id.slice(25)).url, alt: 'Le sticker' }) : h('div', { class: 'cv-ap' }, enBref(m)),
+      (m.piece?.nature === 'sticker' || (m.piece?.nature === 'banque' && m.piece.genre !== 'clips' && !calme())) && objets.get(m.id.slice(25))?.url ? h('img', { class: 'cv-ap-s', src: objets.get(m.id.slice(25)).url, alt: 'Le sticker' }) : h('div', { class: 'cv-ap' }, enBref(m)),
       h('div', { class: 'cv-ac' },
         un('Répondre', () => { fermer(); repondre(m); return false; }),
         m.piece ? null : un('Copier', () => { navigator.clipboard?.writeText(m.texte).then(() => dire('Copié.'), () => dire('La copie a été refusée.')); }),
-        m.piece?.nature === 'sticker' && !miens?.some((x) => x.id === m.piece.sticker) ? un('Ajouter à mes stickers', () => { api('PUT', '/stickers/garder', { id }).then((r) => { miens = r.stickers; dire('Ajouté à vos stickers.'); }, (e) => dire(e.message)); }) : null,
+        m.piece?.nature === 'sticker' && !miens?.some((x) => x.id === m.piece.sticker) ? un('Ajouter à mes stickers', () => { api('PUT', '/stickers/garder', { id }).then((r) => { miens = Object.assign(r.stickers, { le: Date.now() }); dire('Ajouté à vos stickers.'); }, (e) => dire(e.message)); }) : null,
+        m.piece?.nature === 'banque' && m.de !== moi && cleBanque ? un('Signaler', async () => { try { await (await import('./banque.js')).signaler(cleBanque, m.piece); dire('Signalé à KLIPY. Merci.'); } catch { dire('Le signalement n’est pas parti. Réessayez.'); } }) : null,
         un(m.garde ? 'Ne plus garder' : 'Garder', () => faire('/garder', { garde: !m.garde }, m.garde ? 'Retiré.' : 'Gardé, pour vous seul.')),
         m.de === moi && !m.piece ? un('Modifier', () => { fermer(); cite = null; edite = m; texte.value = m.texte; ajuster(); dessus(); texte.focus(); return false; }) : null,
         m.de === moi ? un('Supprimer', (e) => { const x = e.currentTarget; if (x.dataset.sur) { faire('/supprimer', {}, 'Supprimé pour vous deux.'); return true; } x.dataset.sur = '1'; x.textContent = 'Supprimer pour vous deux ?'; return false; }, 'non') : null));
@@ -518,30 +564,48 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     ouvrirAjout(false); texte.blur(); idees.hidden = true;
     if (!pano.firstChild) {
       pano.append(h('p', { class: 'cv-vide' }, 'Les emojis arrivent…'));
-      try { const { EMOJIS } = await import('./emojis.js'); pano.emojis = h('div', { class: 'cv-casier' }, remplir(EMOJIS)); pano.replaceChildren(onglets, pano.emojis, casier, fSticker); } catch { pano.replaceChildren(); ouvrirPano(false); dire('Les emojis n’arrivent pas. Réessayez dans un instant.'); return; }
+      try { const { EMOJIS } = await import('./emojis.js'); pano.emojis = h('div', { class: 'cv-casier' }, remplir(EMOJIS)); pano.replaceChildren(onglets, pano.emojis, casier, tendances, fSticker); } catch { pano.replaceChildren(); ouvrirPano(false); dire('Les emojis n’arrivent pas. Réessayez dans un instant.'); return; }
     }
-    onglets.hidden = Boolean(pourQui); montrerOnglet(pourQui ? 'emojis' : onglet); descendre(true);
+    onglets.hidden = Boolean(pourQui); montrerOnglet(pourQui ? 'emojis' : onglet); descendre(true); demanderBanque();
   }
   // --- les stickers
-  let miens = null, onglet = memoire.lire('onglet') === 'stickers' ? 'stickers' : 'emojis', tri = false;
-  const fSticker = h('input', { type: 'file', accept: 'image/*', hidden: true }), casier = h('div', { class: 'cv-casier', hidden: true });
-  const onglets = h('div', { class: 'cv-onglets', role: 'group', 'aria-label': 'Que voulez-vous envoyer ?' }, [['emojis', 'Emojis'], ['stickers', 'Stickers']].map(([k, n]) => h('button', { type: 'button', 'data-k': k, onclick: () => { memoire.ecrire('onglet', k); montrerOnglet(k); } }, n)));
-  function montrerOnglet(k) {
-    if (!pourQui) onglet = k;
+  let miens = null, onglet = memoire.lire('onglet') ?? 'emojis', tri = false, cleBanque = null, cleDemandee = false, servis = {}, banque = null;
+  const fSticker = h('input', { type: 'file', accept: 'image/*', hidden: true }), casier = h('div', { class: 'cv-casier', hidden: true }), tendances = h('div', { class: 'cv-casier', hidden: true });
+  const onglets = h('div', { class: 'cv-onglets', role: 'group', 'aria-label': 'Que voulez-vous envoyer ?' }, [['emojis', 'Emojis'], ['stickers', 'Stickers'], ['banque', 'Tendances']].map(([k, n]) => h('button', { type: 'button', 'data-k': k, hidden: k === 'banque', onclick: () => { memoire.ecrire('onglet', k); montrerOnglet(k); } }, n)));
+  /** L'onglet de la banque n'apparaît que si sa clé est en place. */
+  const lireBanque = async () => { const r = await api('GET', '/banque'); cleBanque = r.cle; servis = r.connus; };
+  async function demanderBanque() {
+    if (cleBanque) return;
+    try { await lireBanque(); } catch { return; }
+    if (cleBanque) { onglets.lastChild.hidden = false; if (onglet === 'banque' && panneau && !pourQui) montrerOnglet('banque'); }
+  }
+  async function ouvrirBanque() {
+    try { banque ??= (await import('./banque.js')).creerBanque({ cle: cleBanque, connus: () => servis, figer, choisir: (x) => { vibrer(8); ouvrirPano(false); ajouter({ envoi: crypto.randomUUID(), texte: '', le: new Date().toISOString(), piece: { nature: 'banque', ...x }, ...(cite ? { cite: cite.id } : {}) }); retenir(); } }); } catch { dire('La banque n’arrive pas. Réessayez dans un instant.'); return; }
+    if (!tendances.firstChild) tendances.append(...banque.contenu); banque.ouvrir();
+  }
+  function montrerOnglet(voulu) {
+    const k = voulu === 'banque' && !cleBanque ? 'emojis' : voulu;
+    if (!pourQui) onglet = voulu;
     for (const b of onglets.children) b.setAttribute('aria-pressed', String(b.dataset.k === k));
-    casier.hidden = k !== 'stickers'; pano.emojis.hidden = k === 'stickers'; tri = false;
-    if (k === 'stickers') relireCasier(); else pano.montrer('top');
+    pano.classList.toggle('haut', k === 'banque'); casier.hidden = k !== 'stickers'; tendances.hidden = k !== 'banque'; pano.emojis.hidden = k !== 'emojis'; tri = false;
+    if (k === 'stickers') relireCasier(); else if (k === 'banque') ouvrirBanque(); else pano.montrer('top');
+  }
+  /** Si la liste est déjà sous les yeux, rien ne change de place sous le doigt : seules les adresses se renouvellent. */
+  async function lireMiens() {
+    const { stickers } = await api('GET', '/stickers'), vus = panneau && onglet === 'stickers' && miens?.length === stickers.length ? miens : null, neufs = new Map(stickers.map((x) => [x.id, x]));
+    miens = Object.assign(vus?.every((x) => neufs.has(x.id)) ? vus.map((x) => ({ ...neufs.get(x.id), prefere: x.prefere })) : stickers, { le: Date.now() });
   }
   async function relireCasier() {
     dessinerCasier(); if (miens && Date.now() - miens.le < LIEN_MS) return;
-    try { const r = await api('GET', '/stickers'); miens = Object.assign(r.stickers, { le: Date.now() }); dessinerCasier(); } catch (e) { if (!miens) casier.replaceChildren(h('p', { class: 'cv-vide' }, e.statut ? e.message : 'Vos stickers arrivent avec le réseau.')); }
+    try { await lireMiens(); dessinerCasier(); } catch (e) { if (!miens) casier.replaceChildren(h('p', { class: 'cv-vide' }, e.statut ? e.message : 'Vos stickers arrivent avec le réseau.')); }
   }
   function dessinerCasier() {
     const creer = h('button', { type: 'button', class: 'cv-creer', onclick: () => { import('./stickers.js').then((x) => x.preparer(), () => {}); fSticker.click(); } }, trait('plus'), 'Créer');
     const un = (x, i) => h('button', { type: 'button', class: 'cv-st', 'aria-label': tri ? `Enlever le sticker ${i + 1}` : `Envoyer le sticker ${i + 1}`, onclick: () => (tri ? enlever(x) : (vibrer(8), ouvrirPano(false), reprendreSticker(x))) }, h('img', { src: x.url, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }), tri ? h('i', { 'aria-hidden': 'true' }, trait('non')) : null);
+    const l = miens ?? [], aimes = l.filter((x) => x.prefere);
     casier.classList.toggle('tri', tri);
-    casier.replaceChildren(h('div', { class: 'cv-t' }, h('span', {}, miens?.length ? 'Mes stickers' : 'Votre premier sticker'), miens?.length ? h('button', { type: 'button', onclick: () => { tri = !tri; dessinerCasier(); casier.querySelector('.cv-t button')?.focus(); } }, tri ? 'Terminé' : 'Enlever') : null),
-      h('div', { class: 'cv-sts' }, creer, (miens ?? []).map(un)), miens && !miens.length ? h('p', { class: 'cv-vide' }, 'Choisissez une photo : le fond s’enlève tout seul.') : '');
+    casier.replaceChildren(h('div', { class: 'cv-t' }, h('span', {}, aimes.length ? 'Les plus utilisés' : l.length || !miens ? 'Mes stickers' : 'Votre premier sticker'), miens?.length ? h('button', { type: 'button', onclick: () => { tri = !tri; dessinerCasier(); casier.querySelector('.cv-t button')?.focus(); } }, tri ? 'Terminé' : 'Enlever') : null),
+      h('div', { class: 'cv-sts' }, creer, aimes.map(un), aimes.length && aimes.length < l.length ? h('p', { class: 'cv-t' }, 'Tous les autres') : null, l.slice(aimes.length).map((x, i) => un(x, i + aimes.length))), miens && !miens.length ? h('p', { class: 'cv-vide' }, 'Choisissez une photo : le fond s’enlève tout seul.') : '');
   }
   async function enlever(x) { const avant = miens; miens = Object.assign(miens.filter((y) => y !== x), { le: miens.le }); if (!miens.length) tri = false; dessinerCasier(); try { await api('PUT', '/stickers/retirer', { sticker: x.id }); } catch (e) { miens = avant; dessinerCasier(); dire(e.message); } }
   async function fabriquer(f) {
@@ -610,5 +674,5 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   requestAnimationFrame(() => { ajuster(); descendre(); });
   if (depart?.nouveaux) marquerLu();
   minuteur = setTimeout(relire, depart ? 400 : 0);
-  return { el, arreter() { vivant = false; finir(false); son.pause(); son.removeAttribute('src'); voyant.disconnect(); for (const b of blobs.values()) URL.revokeObjectURL(b.url); clearTimeout(minuteur); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
+  return { el, arreter() { vivant = false; finir(false); taireClip(); son.pause(); son.removeAttribute('src'); voyant.disconnect(); for (const b of blobs.values()) URL.revokeObjectURL(b.url); clearTimeout(minuteur); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
 }

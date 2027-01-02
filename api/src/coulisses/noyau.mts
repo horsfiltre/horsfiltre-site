@@ -30,6 +30,8 @@ export type ContexteModule = {
   agenda: Agenda;
   /** Les fichiers de ce candidat. Aucun quota : chaque module note ce qu'il range, et l'équipe voit qui utilise quoi. */
   fichiers: CoffreCandidat & { surveiller: () => Promise<void> };
+  /** La clé de la banque publique de stickers. Absente : l'onglet ne se montre pas. */
+  banque: () => Promise<string | undefined>;
   requete: Record<string, string | undefined>; corps: () => unknown;
 };
 export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
@@ -70,6 +72,8 @@ export type DependancesCoulisses = {
   fabrique?: Fabrique;
   /** Les vocaux, photos et documents. Absent : on le dit, et les mots passent toujours. */
   coffre?: Coffre;
+  /** La clé de la banque publique, relue de temps en temps : la déposer suffit, sans remise en ligne. */
+  banque?: () => Promise<string | undefined>;
   /** Absentes : rien n'est envoyé, tout reste visible à l'écran. */
   alertes?: Alertes;
 };
@@ -125,6 +129,7 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
       throw new RefusModule(429, 'envois_anormaux', 'Les envois sont en pause par sécurité. Écrivez-nous, on regarde tout de suite.');
     } };
   },
+  banque: async () => d.banque?.(),
   requete: c.req.requete, corps: () => corps,
 });
 const lectureSeule = (r: Rayon, module: string): Rayon => { const non = () => { throw new Error(`ecriture_interdite:${module}`); }; return { ...r, ecrire: non, supprimer: non }; };

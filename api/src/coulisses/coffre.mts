@@ -8,15 +8,17 @@ import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, GetObjectTagg
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-export type Nature = 'voix' | 'photo' | 'document' | 'sticker';
+export type Nature = 'voix' | 'photo' | 'document' | 'sticker' | 'video';
 export type Piece = { nature: Nature; fichier: string; type: string; octets: number; nom?: string; duree?: number; onde?: number[]; l?: number; h?: number; refuse?: true; /** Pour un sticker : ce qu'il montre. Deux fois la même image, le même numéro. */ sticker?: string };
+/** Un sticker, un GIF ou un extrait de la banque publique. Rien n'est copié chez nous : l'image vient de chez eux, à l'adresse qu'ils donnent. */
+export type DeLaBanque = { nature: 'banque'; genre: 'stickers' | 'gifs' | 'clips'; slug: string; url: string; vue?: string; titre?: string; l?: number; h?: number };
 export type Depot = { depot: string; url: string; champs: Record<string, string> };
 const Mo = 1024 * 1024;
 /**
  * Pas de quota (décision du 2 janvier 2027) : on regarde d'abord ce que les gens utilisent vraiment. Ce plafond n'en est pas un :
  * il dit seulement à Amazon où arrêter un envoi fou. Un vocal de dix heures passe dessous.
  */
-export const TAILLES: Record<Nature, number> = { voix: 200 * Mo, photo: 50 * Mo, document: 200 * Mo, sticker: 5 * Mo };
+export const TAILLES: Record<Nature, number> = { voix: 200 * Mo, photo: 50 * Mo, document: 200 * Mo, sticker: 5 * Mo, video: 200 * Mo };
 /** Le temps d'envoyer un gros fichier en 3G, et d'écouter un long vocal deux fois. */
 const ENVOI_S = 60 * 60, LECTURE_S = 60 * 60;
 export const FORMAT_DEPOT = /^[a-z0-9]{32}$/;
@@ -30,6 +32,7 @@ export function reconnaitre(nature: Nature, o: Uint8Array, nom = ''): string | u
   if (nature === 'photo') return image;
   if (nature === 'sticker') return image === 'image/jpeg' ? undefined : image; // un JPEG n'a pas de transparence
   if (nature === 'voix') return mot(o, 4, 'ftyp') ? 'audio/mp4' : debute(o, 0x1a, 0x45, 0xdf, 0xa3) ? 'audio/webm' : mot(o, 0, 'OggS') ? 'audio/ogg' : undefined;
+  if (nature === 'video') return mot(o, 4, 'ftyp') ? (mot(o, 8, 'qt') ? 'video/quicktime' : 'video/mp4') : debute(o, 0x1a, 0x45, 0xdf, 0xa3) ? 'video/webm' : undefined;
   if (mot(o, 0, '%PDF-')) return 'application/pdf';
   if (debute(o, 0x50, 0x4b, 0x03, 0x04)) return BUREAU[nom.toLowerCase().split('.').at(-1) ?? ''];
   return image;

@@ -95,7 +95,7 @@ export type Configuration = {
   coulisses?: ConfigurationCoulisses | undefined;
 };
 
-export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[]; moteur?: string; coffre?: string };
+export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[]; moteur?: string; coffre?: string; banque?: string };
 
 /** Tout ou rien, comme pour les e-mails. */
 export function lireConfigurationCoulisses(env: Record<string, string | undefined>): ConfigurationCoulisses | undefined {
@@ -104,7 +104,7 @@ export function lireConfigurationCoulisses(env: Record<string, string | undefine
   if (presentes.length < noms.length) throw new Error(`Configuration des Coulisses incomplète, variable(s) manquante(s) : ${noms.filter((n) => !env[n]?.trim()).join(', ')}`);
   const url = env.COULISSES_URL!.trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error('COULISSES_URL doit être une adresse https sans chemin');
-  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS), ...(env.COULISSES_MOTEUR?.trim() ? { moteur: env.COULISSES_MOTEUR.trim() } : {}), ...(env.COULISSES_COFFRE?.trim() ? { coffre: env.COULISSES_COFFRE.trim() } : {}) };
+  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS), ...(env.COULISSES_MOTEUR?.trim() ? { moteur: env.COULISSES_MOTEUR.trim() } : {}), ...(env.PARAM_BANQUE?.trim() ? { banque: env.PARAM_BANQUE.trim() } : {}), ...(env.COULISSES_COFFRE?.trim() ? { coffre: env.COULISSES_COFFRE.trim() } : {}) };
 }
 
 export type ConfigurationCourriel = { expediteur: string; ensemble: string; copieInterne: string; urlSite: string };
@@ -145,6 +145,16 @@ export function lireConfiguration(env: Record<string, string | undefined>): Conf
 
 // ------------------------------------------------------------------------------------------------ secrets
 
+/** Une clé facultative, relue au plus toutes les cinq minutes. Absente ou illisible : la fonction qu'elle ouvre reste fermée, le reste marche. */
+export function creerLecteurCle(ssm: ClientParametres, nom: string, heure: () => number, journal: (e: Record<string, unknown>) => void) {
+  let connue: { cle: string | undefined; jusqua: number } | undefined;
+  return async () => {
+    if (connue && connue.jusqua > heure()) return connue.cle;
+    try { const v = (await ssm.send(new GetParametersCommand({ Names: [nom], WithDecryption: true }))).Parameters?.[0]?.Value?.trim(); connue = { cle: v && /^[\w-]{10,200}$/.test(v) ? v : undefined, jusqua: heure() + 300_000 }; }
+    catch (e) { journal({ niveau: 'erreur', evenement: 'cle_illisible', erreur: e instanceof Error ? e.name : 'inconnue' }); connue = { cle: connue?.cle, jusqua: heure() + 60_000 }; }
+    return connue.cle;
+  };
+}
 export type ClientParametres = { send: (commande: GetParametersCommand) => Promise<{ Parameters?: { Name?: string; Value?: string }[]; InvalidParameters?: string[] }> };
 
 const LONGUEUR_MIN_SECRET_JETON = 32;
@@ -217,6 +227,7 @@ export async function creerDependances(config: Configuration, injections: Inject
     urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
     inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
     alertes: { pousser: creerPoussee(vapid, injections.fetchImpl, journal), clePublique: vapid.publique, envoyer, equipe: config.courriel!.copieInterne, urlAdministration: config.originesAdministration[0]! },
+    ...(config.coulisses.banque ? { banque: creerLecteurCle(ssm, config.coulisses.banque, () => maintenant().getTime(), journal) } : {}),
     ...(config.coulisses.coffre ? { coffre: new CoffreS3(new S3Client({}), config.coulisses.coffre) } : {}),
     // Un seul essai, et une attente bornée : mieux vaut dire « réessayez » que laisser quelqu'un devant un rideau fermé.
     ...(config.coulisses.moteur ? { fabrique: fabriqueLambda(new LambdaClient({ maxAttempts: 2 }), config.coulisses.moteur) } : {}),

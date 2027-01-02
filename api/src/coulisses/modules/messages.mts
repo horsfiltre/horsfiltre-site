@@ -5,7 +5,7 @@
 // relire une fois de trop, jamais manquer un message.
 import { ErreurVersion } from '../magasin.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
-import type { Nature, Piece } from '../coffre.mts';
+import type { DeLaBanque, Nature, Piece } from '../coffre.mts';
 import { FORMAT_DEPOT, numero } from '../coffre.mts';
 import { gardeDe } from './stickers.mts';
 import { introuvable, ligne, objet, refuser, texteLong } from './outils.mts';
@@ -16,13 +16,13 @@ export type Message = {
   /** Le message auquel on répond. Son numéro seulement : s'il est supprimé, plus rien n'en reste ici. */
   cite?: string;
   /** Un vocal, une photo ou un document. Le fichier est dans le coffre ; ici, de quoi le montrer. */
-  piece?: Piece;
+  piece?: Piece | DeLaBanque;
   modifie?: string; supprime?: true;
   reactions?: Partial<Record<Qui, string>>;
   garde?: Partial<Record<Qui, true>>;
 };
 /** Ce qui part à l'écran : ce que l'autre garde pour lui ne se voit pas. */
-type Vu = Omit<Message, 'garde' | 'piece'> & { garde?: true; piece?: Omit<Piece, 'fichier'> };
+type Vu = Omit<Message, 'garde' | 'piece'> & { garde?: true; piece?: Omit<Piece, 'fichier'> | DeLaBanque };
 type Lu = Partial<Record<Qui, string>>;
 const GARDES = 400, SIGNES = 4000, ECRIT_MS = 7000;
 const FORMAT_ID = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[\w-]{8,40}$/;
@@ -37,31 +37,40 @@ async function changer<T>({ rayon }: ContexteModule, cle: string, faire: (avant:
     try { return (await rayon.ecrire<T>(cle, apres, f?.version ?? 0)).valeur; } catch (e) { if (!(e instanceof ErreurVersion) || essai === 6) throw e; }
   }
 }
-const NATURES: readonly Nature[] = ['voix', 'photo', 'document', 'sticker'];
+const NATURES: readonly Nature[] = ['voix', 'photo', 'document', 'sticker', 'video'];
 const nature = (v: unknown): Nature => NATURES.find((n) => n === v) ?? refuser('Ce fichier n’est pas pris en charge.');
 const entier = (v: unknown, max: number) => (typeof v === 'number' && v > 0 && v <= max ? Math.round(v) : undefined);
+/** Une adresse de la banque, et de nulle part ailleurs : sinon n'importe qui ferait charger n'importe quoi au téléphone de l'autre. */
+function deLaBanque(o: Record<string, unknown>): DeLaBanque {
+  const non = (): never => refuser('Ce GIF ne passe pas. Choisissez-en un autre.'), genre = (['stickers', 'gifs', 'clips'] as const).find((g) => g === o.genre) ?? non();
+  const slug = typeof o.slug === 'string' && /^[\p{L}\p{N}_-]{1,200}$/u.test(o.slug) ? o.slug : non(), chezEux = (v: unknown) => { let u: URL; try { u = new URL(typeof v === 'string' && v.length <= 500 ? v : ''); } catch { return non(); } return u.protocol !== 'https:' || u.username || u.password || u.port || !/^([a-z0-9-]+\.)*klipy\.com$/.test(u.hostname) ? non() : u.href; };
+  const url = chezEux(o.url), vue = o.vue === undefined || o.vue === null ? undefined : chezEux(o.vue);
+  const titre = ligne(o.titre, 120), l = entier(o.l, 9000), h = entier(o.h, 9000);
+  return { nature: 'banque', genre, slug, url, ...(vue ? { vue } : {}), ...(titre ? { titre } : {}), ...(l && h ? { l, h } : {}) };
+}
 /** Ce que le téléphone dit du fichier sert à l'affichage, jamais à la sécurité : le type et le poids, c'est nous qui les lisons. */
-async function prendre(c: ContexteModule, qui: Qui, envoi: string, v: unknown): Promise<Piece> {
-  const { fichiers } = c, o = objet(v), n = nature(o.nature);
+async function prendre(c: ContexteModule, qui: Qui, envoi: string, v: unknown): Promise<Piece | DeLaBanque> {
+  const o = objet(v); if (o.nature === 'banque') return deLaBanque(o);
+  const { fichiers } = c, n = nature(o.nature);
   if (n === 'sticker' && o.sticker !== undefined) return gardeDe(c, qui).envoyer(o.sticker, numero(`${qui}:${envoi}`)); // déjà dans sa collection : rien à envoyer
   const depot = typeof o.depot === 'string' && FORMAT_DEPOT.test(o.depot) ? o.depot : refuser('L’envoi est à refaire.'), nom = n === 'document' ? ligne(o.nom, 120) ?? 'Document' : undefined;
   const r = await fichiers.ranger(depot, n, nom);
   if (r === 'absent') return refuser('Le fichier n’est pas arrivé. Renvoyez-le.', 409, 'fichier_absent');
   if (r === 'inconnu') return refuser(n === 'document' ? 'Ce fichier ne passe pas. Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.' : 'Ce fichier ne passe pas.', 422, 'fichier_refuse');
-  const duree = n === 'voix' ? entier(o.duree, 86_400) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, image = n === 'photo' || n === 'sticker', l = image ? entier(o.l, 9000) : undefined, h = image ? entier(o.h, 9000) : undefined;
+  const duree = n === 'voix' || n === 'video' ? entier(o.duree, 86_400) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, image = n === 'photo' || n === 'sticker' || n === 'video', l = image ? entier(o.l, 9000) : undefined, h = image ? entier(o.h, 9000) : undefined;
   const p: Piece = { nature: n, fichier: depot, ...r, ...(nom ? { nom } : {}), ...(duree ? { duree } : {}), ...(onde?.length ? { onde } : {}), ...(l && h ? { l, h } : {}) };
-  if (n === 'sticker') await gardeDe(c, qui).garder(p); // ce qu'on crée, on le retrouve
+  if (n === 'sticker') await gardeDe(c, qui).garder(p, true); // ce qu'on crée, on le retrouve
   return p;
 }
 /** Ce que ce candidat a utilisé dans le mois, et ce que l'équipe lui a envoyé. Supprimer un message ne l'enlève pas : le service a été rendu. */
 export type Usage = { fichiers: number; octets: number; voix: number };
 export const cleUsage = (d: Date) => `usage-${d.toISOString().slice(0, 7)}`;
-const noter = (c: ContexteModule, qui: Qui, p: Piece) => changer<Partial<Record<Qui, Usage>>>(c, cleUsage(c.maintenant), (u) => { const x = u?.[qui] ?? { fichiers: 0, octets: 0, voix: 0 }; return { ...u, [qui]: { fichiers: x.fichiers + 1, octets: x.octets + p.octets, voix: x.voix + (p.duree ?? 0) } }; });
+const noter = (c: ContexteModule, qui: Qui, p: Piece) => changer<Partial<Record<Qui, Usage>>>(c, cleUsage(c.maintenant), (u) => { const x = u?.[qui] ?? { fichiers: 0, octets: 0, voix: 0 }; return { ...u, [qui]: { fichiers: x.fichiers + 1, octets: x.octets + p.octets, voix: x.voix + (p.nature === 'voix' ? p.duree ?? 0 : 0) } }; });
 const avancer = (c: ContexteModule) => changer<{ le: string }>(c, 'fil', () => ({ le: c.maintenant.toISOString() }));
 
 const sien = (qui: Qui) => {
   const autre: Qui = qui === 'candidat' ? 'equipe' : 'candidat';
-  const montrer = ({ garde, piece, ...m }: Message): Vu => { const { fichier: _cle, ...p } = piece ?? { fichier: '' }; return { ...m, ...(piece ? { piece: p as Omit<Piece, 'fichier'> } : {}), ...(garde?.[qui] ? { garde: true as const } : {}) }; };
+  const montrer = ({ garde, piece, ...m }: Message): Vu => { const { fichier: _cle, ...p } = { fichier: '', ...piece }; return { ...m, ...(piece ? { piece: p as Vu['piece'] } : {}), ...(garde?.[qui] ? { garde: true as const } : {}) }; };
   const tout = async ({ rayon }: ContexteModule) => {
     const fil = await rayon.lire('fil'); // avant les messages : ce qui arrive pendant la lecture sera relu
     const [m, lu] = await Promise.all([rayon.lister<Message>('m-'), rayon.lire<Lu>('lu')]);
@@ -100,21 +109,24 @@ const sien = (qui: Qui) => {
       const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, qui, envoi, o.piece) } : {}) };
       try { await rayon.ecrire(`m-${id}`, m, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; return montrer((await rayon.lire<Message>(`m-${id}`))!.valeur); }
       await avancer(c);
-      if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
+      if (m.piece?.nature === 'banque') await gardeDe(c, qui).retenir(m.piece).catch(() => {});
+      else if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
       return montrer(m);
     },
     /** Une place dans l'entrée du coffre, pour un seul fichier. */
     'POST /depot': async (c: ContexteModule) => { const n = nature(objet(c.corps()).nature); const { fichiers } = c; await fichiers.surveiller(); return fichiers.deposer(n); },
     /** Où lire la pièce d'un message, pour une heure. Un document ne s'ouvre qu'une fois l'antivirus passé. */
     'GET /piece': async (c: ContexteModule) => {
-      const id = c.requete.id ?? '', f = FORMAT_ID.test(id) ? await c.rayon.lire<Message>(`m-${id}`) : undefined, p = f?.valeur.piece ?? introuvable('Ce fichier n’existe plus.');
+      const id = c.requete.id ?? '', f = FORMAT_ID.test(id) ? await c.rayon.lire<Message>(`m-${id}`) : undefined, p = f?.valeur.piece; if (!p || p.nature === 'banque') return introuvable('Ce fichier n’existe plus.');
       if (p.refuse) return { etat: 'refuse' };
       const a = await c.fichiers.analyse(p);
       if (a === 'attente') return { etat: 'attente' };
       if (a === 'sain') return { etat: 'pret', url: await c.fichiers.adresse(p) };
-      await c.fichiers.supprimer(p); await changer<Message>(c, `m-${id}`, (m) => m?.piece && { ...m, piece: { ...m.piece, refuse: true } }); await avancer(c);
+      await c.fichiers.supprimer(p); await changer<Message>(c, `m-${id}`, (m) => m?.piece && m.piece.nature !== 'banque' ? { ...m, piece: { ...m.piece, refuse: true } } : undefined); await avancer(c);
       return { etat: 'refuse' };
     },
+    /** La clé part au téléphone : la banque exige qu'il l'appelle lui-même, sans passer par nous. Ce n'est pas un secret. */
+    'GET /banque': async (c: ContexteModule) => { const cle = await c.banque() ?? null; return { cle, connus: cle ? await gardeDe(c, qui).connus() : {} }; },
     // « Mes stickers » : chacun les siens. L'autre ne voit que ceux qu'on lui envoie.
     'GET /stickers': async (c: ContexteModule) => ({ stickers: await gardeDe(c, qui).lister() }),
     'PUT /stickers/garder': async (c: ContexteModule) => {
@@ -125,9 +137,9 @@ const sien = (qui: Qui) => {
     'PUT /stickers/retirer': async (c: ContexteModule) => { await gardeDe(c, qui).retirer(objet(c.corps()).sticker); return { stickers: await gardeDe(c, qui).lister() }; },
     'PUT /modifier': (c: ContexteModule) => sur(c, true, (m, o) => (m.piece ? refuser('Seul un texte se modifie.') : { ...m, texte: texteLong(o.texte, SIGNES) || refuser('Votre message est vide.'), modifie: c.maintenant.toISOString() })),
     'PUT /supprimer': async (c: ContexteModule) => {
-      let piece: Piece | undefined;
+      let piece: Piece | DeLaBanque | undefined;
       const r = await sur(c, true, (m) => { piece = m.piece; return { id: m.id, de: m.de, le: m.le, texte: '', supprime: true }; });
-      if (piece && !piece.refuse) await c.fichiers.supprimer(piece); // le fichier part avec le message
+      if (piece && piece.nature !== 'banque' && !piece.refuse) await c.fichiers.supprimer(piece); // le fichier part avec le message
       return r;
     },
     'PUT /reaction': (c: ContexteModule) => sur(c, false, (m, o) => {
@@ -145,7 +157,7 @@ export const messages: ModuleServeur = {
   id: 'messages', etat: 'ouvert', routes: sien('candidat'), equipe: sien('equipe'),
   nouvelles: async (c) => {
     const { nouveaux, messages: l } = await sien('candidat')['GET '](c), dernier = l.filter((m) => m.de === 'equipe' && !m.supprime).at(-1);
-    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document', sticker: 'Un sticker' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
+    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document', sticker: 'Un sticker', video: 'Une vidéo', banque: 'Un GIF' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
   },
   aFaire: async (c) => {
     const { nouveaux, messages: l } = await sien('equipe')['GET '](c), premier = l.filter((m) => m.de === 'candidat' && !m.supprime).at(-nouveaux);

@@ -4,6 +4,8 @@ import test from 'node:test';
 import { MONDES, chercherEmojis, enBref, minutes, onde, poids, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
 import { EMOJIS } from '../js/emojis.js';
 import { createHash } from 'node:crypto';
+import { lireResultat } from '../js/banque.js';
+import { sansLieu } from '../js/video.js';
 import { cadre, decoupee } from '../js/stickers.js';
 
 const EMPREINTES = {
@@ -13,7 +15,7 @@ const EMPREINTES = {
 };
 const lire = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 test('conversation : l’administration et le téléphone partagent exactement le même écran', () => {
-  for (const f of ['js/conversation.js', 'js/emojis.js', 'js/stickers.js', 'conversation.css']) assert.equal(lire(`../${f}`), lire(`../../admin/${f}`), f);
+  for (const f of ['js/conversation.js', 'js/emojis.js', 'js/stickers.js', 'js/banque.js', 'js/video.js', 'conversation.css']) assert.equal(lire(`../${f}`), lire(`../../admin/${f}`), f);
 });
 test('un message fait d’emojis seulement s’affiche en grand', () => {
   for (const [t, n] of [['😂', 1], ['😮‍💨💪', 2], ['👍🏽', 1], ['🇫🇷', 1], ['❤️ 🔥', 2], ['😂😂😂😂😂', 0], ['ok 😂', 0], ['12', 0], ['', 0]]) assert.equal(seuls(t), n, t);
@@ -53,4 +55,17 @@ test('stickers : la boîte colle au sujet, et un fond déjà parti se reconnaît
 });
 test('stickers : le moteur de découpe est exactement celui dont on connaît l’origine', () => {
   for (const [f, e] of Object.entries(EMPREINTES)) assert.equal(createHash('sha256').update(readFileSync(new URL(`../detourage/1/${f}`, import.meta.url))).digest('hex'), e, f);
+});
+test('vidéos : le lieu et l’appareil disparaissent, l’image et le son ne bougent pas', async () => {
+  const boite = (nom, ...c) => { const d = Buffer.concat(c.map((x) => Buffer.from(x))), t = Buffer.alloc(8); t.writeUInt32BE(d.length + 8); t.write(nom, 4, 'latin1'); return Buffer.concat([t, d]); };
+  const lieu = '+48.7900+002.3600/', avant = Buffer.concat([boite('ftyp', 'qt  '), boite('mdat', 'udta dans l’image, à laisser'), boite('moov', boite('mvhd', 'a'), boite('trak', boite('tkhd', 'b'), boite('udta', lieu)), boite('meta', lieu)), boite('uuid', lieu)]);
+  const apres = Buffer.from(await (await sansLieu(new Blob([avant]))).arrayBuffer());
+  assert.equal(apres.length, avant.length); assert.equal(apres.toString('latin1').split('free').length - 1, 3); assert.ok(apres.includes('udta dans l’image')); assert.ok(!/(udta|meta|uuid)/.test(apres.toString('latin1').replace('udta dans', '')));
+  for (const x of [Buffer.from('pas une vidéo du tout'), Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 1]), avant.subarray(0, 50), Buffer.alloc(0)]) assert.deepEqual(Buffer.from(await (await sansLieu(new Blob([x]))).arrayBuffer()), x);
+});
+test('banque : on prend la bonne taille, et une publicité ou un format inconnu ne casse rien', () => {
+  const f = (n, l) => ({ [n]: { webp: { url: `https://static.klipy.com/${n}.webp`, width: l, height: l } } }), x = { slug: 'a', title: 'Bravo', type: 'sticker', file: { ...f('hd', 498), ...f('md', 320), ...f('sm', 160), ...f('xs', 90) } };
+  const r = lireResultat(x, 'stickers'); assert.match(r.url, /md/); assert.match(r.vue, /sm/); assert.equal(r.l, 320);
+  const c = lireResultat({ slug: 'b', title: 'x', file: { mp4: 'https://static.klipy.com/b.mp4', webp: 'https://static.klipy.com/b.webp' }, file_meta: { mp4: { width: 640, height: 360 } } }, 'clips'); assert.deepEqual([c.l, c.h], [640, 360]);
+  for (const y of [null, {}, { type: 'ad', slug: 'p', file: {} }, { slug: 'z', file: {} }, { slug: 'z', file: { hd: null } }]) assert.equal(lireResultat(y, 'gifs'), null);
 });
