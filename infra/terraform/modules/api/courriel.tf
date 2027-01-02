@@ -8,6 +8,8 @@ locals {
     "arn:aws:ses:${var.region}:${data.aws_caller_identity.courant.account_id}:identity/${var.courriel.domaine}",
     "arn:aws:ses:${var.region}:${data.aws_caller_identity.courant.account_id}:configuration-set/${var.courriel.ensemble}",
   ] : []
+  # Un seul nom pour toutes les fonctions qui écrivent : une seule alarme les voit toutes.
+  mesure_courriels = { nom = "CourrielsEnEchec", espace = "Horsfiltre/${local.nom}" }
   variables_courriel = local.courriel ? {
     EXPEDITEUR             = var.courriel.expediteur
     ENSEMBLE_CONFIGURATION = var.courriel.ensemble

@@ -179,10 +179,11 @@ resource "aws_apigatewayv2_route" "prealable" {
 }
 
 resource "aws_apigatewayv2_route" "administration" {
-  for_each           = local.methodes_administration
-  api_id             = aws_apigatewayv2_api.api.id
-  route_key          = "${each.value} /v1/admin/{proxy+}"
-  target             = "integrations/${aws_apigatewayv2_integration.fonction.id}"
+  for_each  = local.methodes_administration
+  api_id    = aws_apigatewayv2_api.api.id
+  route_key = "${each.value} /v1/admin/{proxy+}"
+  # La même route, avec ou sans Les Coulisses : seule sa destination change, sans suppression ni coupure (voir coulisses.tf).
+  target             = "integrations/${local.coulisses ? aws_apigatewayv2_integration.coulisses[0].id : aws_apigatewayv2_integration.fonction.id}"
   authorization_type = "JWT"
   authorizer_id      = aws_apigatewayv2_authorizer.administration.id
 }
@@ -204,6 +205,15 @@ resource "aws_apigatewayv2_stage" "defaut" {
     throttling_burst_limit = var.rafale_reservation
   }
 
+  dynamic "route_settings" {
+    for_each = local.debits_coulisses
+    content {
+      route_key              = route_settings.key
+      throttling_rate_limit  = route_settings.value.debit
+      throttling_burst_limit = route_settings.value.rafale
+    }
+  }
+
   # Journal d'accès sans adresse IP, sans en-tête et sans corps : seulement ce qui sert à diagnostiquer.
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.acces.arn
@@ -217,7 +227,7 @@ resource "aws_apigatewayv2_stage" "defaut" {
     })
   }
 
-  depends_on = [aws_apigatewayv2_route.publiques, aws_apigatewayv2_route.prealable, aws_apigatewayv2_route.administration]
+  depends_on = [aws_apigatewayv2_route.publiques, aws_apigatewayv2_route.prealable, aws_apigatewayv2_route.administration, aws_apigatewayv2_route.coulisses]
 }
 
 resource "aws_lambda_permission" "passerelle" {

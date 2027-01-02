@@ -12,3 +12,8 @@ output "arn_index" {
   description = "ARN des index, pour les droits de lecture."
   value       = "${aws_dynamodb_table.principale.arn}/index/*"
 }
+
+output "noms_index" {
+  description = "Noms des index de main.tf, que mesure la veille. À compléter avec chaque index : Amazon les facture à part."
+  value       = ["GSI2", "GSI3", "GSI5"]
+}
