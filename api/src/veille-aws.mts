@@ -5,7 +5,7 @@ import { GetMetricStatisticsCommand, type CloudWatchClient, type Statistic } fro
 import type { Jour, Mesures, Serie } from './veille.mts';
 
 export type Cibles = {
-  fonctions: { cle: 'plateforme' | 'moteur'; nom: string; go: number }[]; api: string[]; table: string; index?: string[]; ensemble?: string; seau?: string; antivirus?: string; budget: number;
+  fonctions: { cle: 'plateforme' | 'moteur'; nom: string; go: number }[]; api: string[]; table: string; index?: string[]; ensemble?: string; seau?: string; antivirus?: string; budget: number; /** Combien de demandes Amazon accepte en même temps sur ce compte. */ limite?: number;
 };
 /** La configuration vient de l'installation. Une erreur ici ne doit jamais empêcher l'API de démarrer : on rend `undefined`. */
 export function lireCibles(brut: string | undefined): Cibles | undefined {
@@ -29,8 +29,8 @@ export async function mesurer(cw: Pick<CloudWatchClient, 'send'>, c: Cibles, mai
   const av = c.seau && c.antivirus ? { 'Malware Protection Plan Id': c.antivirus, 'Resource Name': c.seau } : undefined, analyse = (n: string) => (av ? jours('AWS/GuardDuty/MalwareProtection', n, av) : Promise.resolve([]));
   const lenteurs = Promise.all(c.api.map(async (id) => (await cw.send(new GetMetricStatisticsCommand({ Namespace: 'AWS/ApiGateway', MetricName: 'Latency', Dimensions: [{ Name: 'ApiId', Value: id }], StartTime: new Date(fin.getTime() - 86_400_000), EndTime: fin, Period: 86_400, ExtendedStatistics: ['p95'] }))).Datapoints?.at(0)?.ExtendedStatistics?.p95 ?? null));
   const reputation = c.ensemble ? { 'ses:configuration-set': c.ensemble } : {};
-  const [demandes, pannes, sortie, p95, lectures, ecritures, freinsL, freinsE, envoyes, rebonds, plaintes, octets, analyses, octetsAnalyses, bloques, rates, fonctions, journaux] = await Promise.all([
-    api('Count'), api('5xx'), api('DataProcessed'), lenteurs, base('ConsumedReadCapacityUnits'), base('ConsumedWriteCapacityUnits'),
+  const [demandes, pannes, refus, sortie, p95, lectures, ecritures, freinsL, freinsE, envoyes, rebonds, plaintes, octets, analyses, octetsAnalyses, bloques, rates, fonctions, journaux] = await Promise.all([
+    api('Count'), api('5xx'), ensemble(c.fonctions.map(async (f) => ({ mois: [], cinq: await cinq('AWS/Lambda', 'Throttles', { FunctionName: f.nom }) }))), api('DataProcessed'), lenteurs, base('ConsumedReadCapacityUnits'), base('ConsumedWriteCapacityUnits'),
     cinq('AWS/DynamoDB', 'ReadThrottleEvents', { TableName: c.table }), cinq('AWS/DynamoDB', 'WriteThrottleEvents', { TableName: c.table }),
     jours('AWS/SES', 'Send', {}), derniere('AWS/SES', 'Reputation.BounceRate', reputation, 'Maximum'), derniere('AWS/SES', 'Reputation.ComplaintRate', reputation, 'Maximum'),
     c.seau ? derniere('AWS/S3', 'BucketSizeBytes', { BucketName: c.seau, StorageType: 'StandardStorage' }, 'Average', 4) : Promise.resolve(null),
@@ -40,7 +40,7 @@ export async function mesurer(cw: Pick<CloudWatchClient, 'send'>, c: Cibles, mai
   ]);
   const vraies = p95.filter((x): x is number => x !== null);
   return {
-    demandes, pannes, sortie, p95: vraies.length ? Math.max(...vraies) : null, fonctions,
+    demandes, pannes, refus, limite: c.limite ?? null, sortie, p95: vraies.length ? Math.max(...vraies) : null, fonctions,
     base: { lectures, ecritures, freins: { mois: [], cinq: ajouter([freinsL, freinsE], (x) => x.t) } },
     courriels: { envoyes, rebonds, plaintes }, fichiers: { octets, analyses, analyse: octetsAnalyses, bloques, rates }, journaux: ajouter(journaux, (x) => x.jour),
   };

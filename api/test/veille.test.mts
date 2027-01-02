@@ -8,7 +8,7 @@ import { MagasinMemoire } from '../src/coulisses/magasin.mts';
 const M = new Date('2027-01-20T10:02:00Z'), vide: Serie = { mois: [], cinq: [] };
 const jours = (n: number | ((k: number) => number), d = 30): Jour[] => Array.from({ length: d }, (_, i) => ({ jour: new Date(+M - (d - 1 - i) * 864e5).toISOString().slice(0, 10), n: typeof n === 'number' ? n : n(d - 1 - i) }));
 const cinq = (...l: [number, number][]) => ({ mois: [], cinq: l.map(([min, n]) => ({ t: new Date(+M - min * 6e4).toISOString(), n })) });
-const mesures = (x: Partial<Mesures> = {}): Mesures => ({ demandes: cinq([10, 50], [600, 950]), pannes: vide, p95: 400, sortie: vide, fonctions: [], base: { lectures: [], ecritures: [], freins: vide }, courriels: { envoyes: jours(10), rebonds: .01, plaintes: 0 }, fichiers: { octets: 0, analyses: [], analyse: [], bloques: [], rates: [] }, journaux: [], ...x });
+const mesures = (x: Partial<Mesures> = {}): Mesures => ({ demandes: cinq([10, 50], [600, 950]), pannes: vide, refus: vide, limite: 10, p95: 400, sortie: vide, fonctions: [], base: { lectures: [], ecritures: [], freins: vide }, courriels: { envoyes: jours(10), rebonds: .01, plaintes: 0 }, fichiers: { octets: 0, analyses: [], analyse: [], bloques: [], rates: [] }, journaux: [], ...x });
 const voir = (m: Mesures, budget = 5) => { const c = compter(m, budget, M); return Object.fromEntries(juger(m, c, M).map((v) => [v.cle, v])); };
 
 test('veille : quand tout va bien, rien n’est à voir, et rien n’invente un chiffre', () => {
@@ -23,6 +23,7 @@ test('veille : une erreur isolée ne dérange pas, des erreurs qui reviennent se
   assert.equal(voir(mesures({ pannes: cinq([300, 4]), demandes: cinq([300, 5000]) })).repond!.niveau, 'ok', 'quatre sur cinq mille');
   assert.equal(voir(mesures({ pannes: cinq([5, 20]) })).repond!.niveau, 'grave');
   assert.equal(voir(mesures({ pannes: cinq([5, 4]), demandes: cinq([5, 4]) })).repond!.niveau, 'a_voir', 'quatre demandes ne font pas une panne générale');
+  const foule = voir(mesures({ pannes: cinq([300, 9]), refus: cinq([300, 9]) })).repond!; assert.match(foule.faire!, /accepte 10 à la fois/); assert.match(voir(mesures({ pannes: cinq([300, 9]), refus: cinq([300, 1]) })).repond!.faire!, /journaux/);
   assert.equal(voir(mesures({ p95: 9000 })).vitesse!.niveau, 'a_voir'); assert.equal(voir(mesures({ p95: 9000, demandes: cinq([10, 12]) })).vitesse!.niveau, 'ok', 'trop peu de monde');
 });
 test('veille : les e-mails, le moteur, la base et les fichiers ont chacun leur seuil', () => {

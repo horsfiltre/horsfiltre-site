@@ -13,7 +13,7 @@ export type Jour = { jour: string; n: number };
 /** Ce que les mesures gratuites d'Amazon racontent. `mois` : par jour, depuis 35 jours. `cinq` : par tranche de cinq minutes, depuis 24 heures. */
 export type Serie = { mois: Jour[]; cinq: { t: string; n: number }[] };
 export type Mesures = {
-  demandes: Serie; pannes: Serie; /** Le temps que 95 réponses sur 100 ne dépassent pas, sur 24 heures. */ p95: number | null; sortie: Serie;
+  demandes: Serie; pannes: Serie; /** Les demandes qu'Amazon a refusées faute de place, et combien il en accepte en même temps. */ refus: Serie; limite: number | null; /** Le temps que 95 réponses sur 100 ne dépassent pas, sur 24 heures. */ p95: number | null; sortie: Serie;
   fonctions: { cle: 'plateforme' | 'moteur'; go: number; appels: Serie; erreurs: Serie; duree: Serie }[];
   base: { lectures: Jour[]; ecritures: Jour[]; freins: Serie };
   courriels: { envoyes: Jour[]; rebonds: number | null; plaintes: number | null };
@@ -76,10 +76,10 @@ export function juger(m: Mesures, cout: Cout, maintenant: Date): Voyant[] {
   const plateforme = m.fonctions.find((f) => f.cle === 'plateforme'), moteur = m.fonctions.find((f) => f.cle === 'moteur'), l: Voyant[] = [];
   const plantees = plateforme ? depuis(plateforme.erreurs, maintenant, 1440) : 0, ratees = Math.max(p24, plantees);
 
-  const bloque = p15 >= 5 && p15 >= d15 * .3, abimee = ratees >= 3 && ratees >= d24 * .005;
+  const refus = depuis(m.refus, maintenant, 1440), foule = refus >= 3 && refus >= ratees / 2, bloque = p15 >= 5 && p15 >= d15 * .3, abimee = ratees >= 3 && ratees >= d24 * .005;
   l.push({ cle: 'repond', nom: 'La plateforme répond', niveau: bloque ? 'grave' : abimee ? 'a_voir' : 'ok', valeur: ratees ? nombre(ratees, 'erreur') : d24 ? 'Sans erreur' : 'Calme', serie: parHeure(m.demandes, maintenant),
     phrase: bloque ? `${entier.format(p15)} demandes sur ${entier.format(Math.max(d15, p15))} ont échoué en un quart d’heure.` : ratees ? `${nombre(ratees, 'demande')} sur ${entier.format(Math.max(d24, ratees))} ${ratees > 1 ? 'ont échoué' : 'a échoué'} en 24 heures.` : d24 ? `${nombre(d24, 'demande')} en 24 heures, toutes servies.` : 'Personne n’est venu depuis 24 heures.',
-    ...(bloque ? { faire: 'Des gens sont bloqués en ce moment. Ouvrez la conversation avec Claude, il lit les journaux.' } : abimee ? { faire: 'Demandez à Claude de lire les journaux : il retrouve la cause et prépare la correction.' } : {}) });
+    ...((bloque || abimee) && foule ? { faire: `Elles sont arrivées trop nombreuses en même temps${m.limite ? ` : Amazon en accepte ${entier.format(m.limite)} à la fois sur ce compte` : ''}. Il faut demander à relever cette limite, c’est gratuit.` } : bloque ? { faire: 'Des gens sont bloqués en ce moment. Ouvrez la conversation avec Claude, il lit les journaux.' } : abimee ? { faire: 'Demandez à Claude de lire les journaux : il retrouve la cause et prépare la correction.' } : {}) });
 
   const lente = m.p95 !== null && d24 >= 50 && m.p95 > 4000;
   l.push({ cle: 'vitesse', nom: 'Elle répond vite', niveau: lente ? 'a_voir' : 'ok', valeur: m.p95 === null || !d24 ? '–' : secondes(m.p95), phrase: m.p95 === null || !d24 ? 'Rien à mesurer depuis 24 heures.' : `95 réponses sur 100 arrivent en moins de ${secondes(m.p95)}.`, ...(lente ? { faire: 'Au-delà de quatre secondes, on croit que c’est cassé. À regarder aujourd’hui.' } : {}) });
@@ -97,7 +97,7 @@ export function juger(m: Mesures, cout: Cout, maintenant: Date): Voyant[] {
   l.push({ cle: 'base', nom: 'Les données suivent', niveau: freins >= 20 ? 'a_voir' : 'ok', valeur: freins ? nombre(freins, 'attente') : 'Fluide', phrase: freins ? `Amazon a fait patienter ${nombre(freins, 'lecture ou écriture', 'lectures ou écritures')} en 24 heures. Elles sont refaites toutes seules.` : 'Aucune lecture ni écriture n’a dû attendre.', ...(freins >= 20 ? { faire: 'Trop de gestes en même temps au même endroit. À regarder avant que les gens le sentent.' } : {}) });
 
   const bloques = recents(m.fichiers.bloques, maintenant, 7), rates = recents(m.fichiers.rates, maintenant, 7);
-  l.push({ cle: 'fichiers', nom: 'Les fichiers sont sains', niveau: rates ? 'a_voir' : 'ok', valeur: m.fichiers.octets ? poids(m.fichiers.octets) : 'Vide', phrase: rates ? `${nombre(rates, 'fichier')} n’${rates > 1 ? 'ont' : 'a'} pas pu être vérifié${rates > 1 ? 's' : ''} cette semaine.` : bloques ? `${nombre(bloques, 'fichier dangereux', 'fichiers dangereux')} en sept jours, bloqué${bloques > 1 ? 's' : ''} et effacé${bloques > 1 ? 's' : ''}.` : 'Aucun fichier dangereux en sept jours.', ...(rates ? { faire: 'Ils restent fermés en attendant. Demandez à la personne de renvoyer le sien.' } : {}) });
+  l.push({ cle: 'fichiers', nom: 'Les fichiers sont sains', niveau: rates ? 'a_voir' : 'ok', valeur: m.fichiers.octets ? poids(m.fichiers.octets) : bloques ? nombre(bloques, 'bloqué') : 'Rien à signaler', phrase: rates ? `${nombre(rates, 'fichier')} n’${rates > 1 ? 'ont' : 'a'} pas pu être vérifié${rates > 1 ? 's' : ''} cette semaine.` : bloques ? `${nombre(bloques, 'fichier dangereux', 'fichiers dangereux')} en sept jours, bloqué${bloques > 1 ? 's' : ''} et effacé${bloques > 1 ? 's' : ''}.` : 'Aucun fichier dangereux en sept jours.', ...(rates ? { faire: 'Ils restent fermés en attendant. Demandez à la personne de renvoyer le sien.' } : {}) });
 
   const depasse = cout.depense >= cout.budget, va = !depasse && maintenant.getUTCDate() >= 3 && cout.prevu > cout.budget;
   l.push({ cle: 'cout', nom: 'Le budget tient', niveau: depasse || va || cout.pic ? 'a_voir' : 'ok', valeur: dollars(cout.depense), phrase: depasse ? `Les ${dollars(cout.budget)} du mois sont atteints.` : cout.pic ? `Hier a coûté ${dollars(cout.hier)}, bien plus que d’habitude.` : va ? `À ce rythme, le mois finira à ${dollars(cout.prevu)}.` : `Sur ${dollars(cout.budget)} prévus pour le mois.`, ...(depasse || va || cout.pic ? { faire: 'Rien ne se coupe. Regardez ce qui coûte, puis qui l’utilise.' } : {}) });
