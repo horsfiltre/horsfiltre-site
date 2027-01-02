@@ -1,6 +1,7 @@
 {
   "api": "https://api.horsfiltre.fr",
   "cognito": "https://horsfiltre-admin.auth.eu-west-3.amazoncognito.com",
+  "coffre": "https://horsfiltre-coffre-452473973922.s3.eu-west-3.amazonaws.com",
   "clientId": "532lfsqgfkkbp8o2ltih00lu1g",
   "emailsActifs": true
 }

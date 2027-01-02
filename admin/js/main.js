@@ -2,6 +2,7 @@ import { creerSession } from './connexion.js';
 import { creerClient, ErreurApi, messageErreur } from './api.js';
 import { h } from './dom.js';
 import { libelleJour } from './paris.js';
+import { surveillerPorte } from './acces.js';
 
 const SECTIONS = {
   'a-traiter': () => import('./vues/a-traiter.js'),
@@ -104,6 +105,8 @@ async function demarrer() {
   const alertes = { cle: async () => (await api.get('/v1/admin/alertes')).cle, ranger: (appareil) => api.post('/v1/admin/alertes', { appareil }) };
   entretenirAlertes(alertes).catch(() => {}); // pas encore ouvertes ici, ou pas de réseau : rien ne change
   suivreAlertes((url) => { const a = url.slice(1) || '#a-traiter'; if (location.hash === a) afficher(); else location.hash = a; });
+
+  surveillerPorte(() => { if (!$('erreurs').hasChildNodes()) $('erreurs').replaceChildren('Votre accès est à confirmer.', h('button', { type: 'button', class: 'lien', onclick: () => location.reload() }, 'Continuer')); });
 
   let sectionCourante, quitter;
   function placer() { const visibles = [...$('nav').querySelectorAll('a:not([hidden])')]; $('nav').style.setProperty('--i', Math.max(0, visibles.findIndex((a) => a.hasAttribute('aria-current')))); }

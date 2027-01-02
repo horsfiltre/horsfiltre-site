@@ -1,0 +1,31 @@
+# En-têtes des Coulisses, la page des candidats (projet Cloudflare Pages horsfiltre-coulisses, derrière Cloudflare Access).
+# La première ligne Content-Security-Policy est REMPLACÉE à la construction (scripts/construire-coulisses.mjs) par celle que donne
+# config.production.json. Un test vérifie que les deux ne divergent pas : changer une adresse se fait dans la configuration.
+#
+# Le micro : la page enregistre des vocaux. La caméra reste fermée : une photo passe par le choix de fichier du téléphone, qui n'en a pas besoin.
+# Pas de Cross-Origin-Embedder-Policy : elle bloquerait les photos du coffre et les GIF, et rien ici n'en a besoin.
+# Cloudflare Pages permet par défaut à tous les sites de lire ces fichiers (Access-Control-Allow-Origin: *) : retiré.
+# HSTS : les paliers de public/_headers, un nom à la fois. Ici, le premier : 1 jour. Ensuite 1 semaine, 1 mois, 6 mois ; jamais devant le site public.
+# no-cache : le téléphone garde la page, mais demande toujours si elle a changé. Une mise en ligne se voit tout de suite.
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://horsfiltre-coffre-452473973922.s3.eu-west-3.amazonaws.com https://*.klipy.com; media-src blob: https://horsfiltre-coffre-452473973922.s3.eu-west-3.amazonaws.com https://*.klipy.com; font-src 'self'; connect-src 'self' https://api.horsfiltre.fr https://horsfiltre-coffre-452473973922.s3.eu-west-3.amazonaws.com https://api.klipy.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  ! Access-Control-Allow-Origin
+  X-Robots-Tag: noindex, nofollow
+  Strict-Transport-Security: max-age=86400
+  Cache-Control: no-cache
+
+# Le moteur qui enlève le fond d'une photo. Lui seul peut lancer du wasm, dans un « worker » qui suit SES en-têtes, pas ceux de la page.
+# Les règles s'ajoutent : sans le « ! », les deux politiques se croiseraient et le moteur ne démarrerait plus.
+# Un an de mémoire : ces fichiers ne changent jamais, une nouvelle version va dans un nouveau dossier (un test garde leurs empreintes).
+/detourage/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

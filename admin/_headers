@@ -1,15 +1,32 @@
 # En-têtes de l'interface d'administration (projet Cloudflare Pages distinct du site public, ADR-0005).
-# Politique stricte : aucun script ni style intégré, aucune ressource externe.
-# La ligne Content-Security-Policy ci-dessous sert au développement local, contre la préproduction. À la construction
+# Politique stricte : aucun script ni style intégré, aucune ressource externe hors du coffre des fichiers et de la banque de GIF.
+# La première ligne Content-Security-Policy sert au développement local, contre la préproduction. À la construction
 # (scripts/construire-admin.mjs), elle est REMPLACÉE par celle de l'environnement visé, fabriquée à partir de sa configuration :
 # ne la modifiez pas pour la production. Un test vérifie que celle-ci et la version générée ne divergent pas.
+#
+# Le micro : la page enregistre des vocaux. La caméra reste fermée : une photo passe par le choix de fichier du téléphone, qui n'en a pas besoin.
+# Pas de Cross-Origin-Embedder-Policy : elle bloquerait les photos du coffre et les GIF, et rien ici n'en a besoin.
+# Cloudflare Pages permet par défaut à tous les sites de lire ces fichiers (Access-Control-Allow-Origin: *) : retiré.
+# HSTS : les paliers de public/_headers, un nom à la fois. Ici, le premier : 1 jour. Ensuite 1 semaine, 1 mois, 6 mois ; jamais devant le site public.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://pf1k43c6r3.execute-api.eu-west-3.amazonaws.com https://horsfiltre-admin-preprod.auth.eu-west-3.amazoncognito.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://*.klipy.com; media-src blob: https://*.klipy.com; font-src 'self'; connect-src 'self' https://pf1k43c6r3.execute-api.eu-west-3.amazonaws.com https://horsfiltre-admin-preprod.auth.eu-west-3.amazoncognito.com https://api.klipy.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
-  Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()
+  Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  ! Access-Control-Allow-Origin
   X-Robots-Tag: noindex, nofollow
+  Strict-Transport-Security: max-age=86400
   Cache-Control: no-store
+
+# Le moteur qui enlève le fond d'une photo. Lui seul peut lancer du wasm, dans un « worker » qui suit SES en-têtes, pas ceux de la page.
+# Les règles s'ajoutent : sans le « ! », les deux politiques se croiseraient et le moteur ne démarrerait plus.
+# Un an de mémoire : ces fichiers ne changent jamais, une nouvelle version va dans un nouveau dossier (un test garde leurs empreintes).
+/detourage/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
