@@ -215,3 +215,4 @@ ul.simple { list-style: none; padding: 0; margin: 12px 0 0; } ul.simple li { pad
 .alertes-b { display: flex; margin: -6px auto 10px; text-align: center; } p.alertes-b { display: block; max-width: 24em; } .etapes-a { list-style: none; padding: 0; margin: 18px 0; counter-reset: e; display: grid; gap: 10px; } .etapes-a li { counter-increment: e; display: grid; gap: 3px; padding: 16px 20px; border-radius: 24px; background: var(--fond); } .etapes-a b { font-weight: 600; letter-spacing: -.02em; } .etapes-a b::before { content: counter(e) ". "; } .etapes-a span { color: var(--discret); font-size: 16px; }
 
 .bloc.parole { padding: 0; overflow: hidden; }
+.usage { max-width: 640px; margin: 44px auto 0; padding: 4px 24px; border-radius: 28px; background: #fff; } .usage summary { min-height: 56px; } .usage .faits { padding-bottom: 14px; } .usage dd small { display: block; font-size: 14px; color: var(--discret); }

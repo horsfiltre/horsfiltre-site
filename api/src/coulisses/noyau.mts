@@ -28,8 +28,8 @@ export type ContexteModule = {
   fabriquer: (code: string) => Promise<Fabrication>;
   /** Les heures ouvertes de l'équipe : les voir, en prendre, en rendre. */
   agenda: Agenda;
-  /** Les fichiers de ce candidat. `compter` : un envoi de plus aujourd'hui, refusé au-delà du raisonnable. */
-  fichiers: CoffreCandidat & { compter: () => Promise<void> };
+  /** Les fichiers de ce candidat. Aucun quota : chaque module note ce qu'il range, et l'équipe voit qui utilise quoi. */
+  fichiers: CoffreCandidat & { surveiller: () => Promise<void> };
   requete: Record<string, string | undefined>; corps: () => unknown;
 };
 export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
@@ -76,7 +76,8 @@ export type DependancesCoulisses = {
 
 /** Un CV se refait beaucoup, un robot bien plus. L'équipe, elle, voit la page se refaire pendant qu'elle tape. */
 const FABRICATIONS_PAR_JOUR = { candidat: 80, equipe: 600 };
-const FICHIERS_PAR_JOUR = { candidat: 80, equipe: 200 };
+/** Personne n'envoie mille fichiers dans la journée : c'est un robot, ou un compte volé. Ce n'est pas un quota. */
+const FICHIERS_D_UN_ROBOT = 1000;
 const MAX_CODES_PAR_ADRESSE = 8, MAX_ESSAIS_PAR_CONNEXION = 60;
 const REFUS_CODE = () => probleme(422, 'code_refuse', 'Ce code ne convient pas. Vérifiez-le, ou demandez-en un nouveau.');
 const SORTIE = () => probleme(401, 'non_connecte', 'Votre session est terminée. Reconnectez-vous.');
@@ -118,7 +119,11 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
   get fichiers() {
     if (!d.coffre) throw new RefusModule(503, 'coffre_absent', 'Les fichiers se reposent un instant. Vos mots, eux, passent.');
     const qui = equipe ? 'equipe' : 'candidat';
-    return { ...coffreDe(d.coffre, candidat.id), async compter() { if (!(await c.deps.stockage.prendreQuota(`coulisses-fichier:${qui}:${candidat.id}`, dateParis(c.maintenant), FICHIERS_PAR_JOUR[qui]))) throw new RefusModule(429, 'trop_de_fichiers', 'Beaucoup de fichiers aujourd’hui. Vous pourrez en envoyer d’autres demain.'); } };
+    return { ...coffreDe(d.coffre, candidat.id), async surveiller() {
+      if (await c.deps.stockage.prendreQuota(`coulisses-fichier:${qui}:${candidat.id}`, dateParis(c.maintenant), FICHIERS_D_UN_ROBOT)) return;
+      c.deps.journal?.({ niveau: 'erreur', evenement: 'envois_anormaux', qui, cible: candidat.id });
+      throw new RefusModule(429, 'envois_anormaux', 'Les envois sont en pause par sécurité. Écrivez-nous, on regarde tout de suite.');
+    } };
   },
   requete: c.req.requete, corps: () => corps,
 });

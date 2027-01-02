@@ -4,6 +4,8 @@ import { Candidats, Sessions, type Candidat } from './candidats.mts';
 import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
 import { aFaire, executer, trierTaches, PRIORITES, type DependancesCoulisses, type Tache } from './noyau.mts';
 import { MODULES } from './modules/index.mts';
+import { cleUsage, type Usage } from './modules/messages.mts';
+import { rayon } from './magasin.mts';
 import { abonner, etatAlertes, oublierAppareils, retirer } from './alertes.mts';
 
 const vue = (c: Candidat) => c;
@@ -34,6 +36,13 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     const rang = (x: { aFaire: Tache[] }) => (x.aFaire[0] ? PRIORITES.indexOf(x.aFaire[0].quoi) : PRIORITES.length);
     const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
+  }),
+  // Aucun quota : on regarde. Le plus gros consommateur d'abord, pour ce mois-ci et le précédent.
+  route('GET', 'usage', 'admin_usage', async (c, d) => {
+    const avant = new Date(Date.UTC(c.maintenant.getUTCFullYear(), c.maintenant.getUTCMonth() - 1, 1)), zero = { fichiers: 0, octets: 0, voix: 0 };
+    const lire = async (id: string, mois: Date) => { const u = (await rayon(d.magasin, id, 'messages').lire<{ candidat?: Usage; equipe?: Usage }>(cleUsage(mois)))?.valeur; return { candidat: u?.candidat ?? zero, equipe: u?.equipe ?? zero }; };
+    const l = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ id: x.id, prenom: x.prenom, mois: await lire(x.id, c.maintenant), avant: await lire(x.id, avant) })));
+    return json(200, l.filter((x) => [x.mois, x.avant].some((m) => m.candidat.fichiers + m.equipe.fichiers)).sort((a, b) => b.mois.candidat.octets + b.mois.equipe.octets - a.mois.candidat.octets - a.mois.equipe.octets));
   }),
   route('GET', 'alertes', 'admin_alertes', async (_c, d) => etatAlertes(d)),
   route('POST', 'alertes', 'admin_alertes_appareil', (c, d) => abonner(c, d, null)),

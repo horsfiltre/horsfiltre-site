@@ -7,7 +7,7 @@ import { atelier } from '../atelier.js';
 import { ORDRE, adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js';
 import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
-import { creerConversation } from '../conversation.js';
+import { creerConversation, poids } from '../conversation.js';
 
 const ETAPES = { a_relire: 'À relire', prete: 'Feu vert donné', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
 const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['entreprise', 'Entreprise']];
@@ -25,6 +25,15 @@ async function liste(el, ctx) {
   if (!tous.length) { el.append(h('p', { class: 'sous centre' }, 'Dites oui à quelqu’un après un échange : Les Coulisses s’ouvrent pour lui, et son dossier arrive ici.')); return; }
   // Un point rouge dit d'entrer ; le reste de la carte dit pourquoi. Jamais le détail de tout ce qui attend : c'est dans la fiche.
   el.append(h('div', { class: 'personnes' }, tous.map((c) => { const [t, ...reste] = c.aFaire; return h('a', { class: `personne${t ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, t ? `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}${reste.length ? `, et ${reste.length === 1 ? 'une autre chose' : `${reste.length}\u00a0autres`}` : ''}` : venue(c))); })));
+  // Pas de quota : on regarde. Ouvert seulement quand on veut savoir, rien ne se charge avant.
+  const corps = h('div', {}), d = h('details', { class: 'usage', ontoggle: async () => {
+    if (!d.open || corps.firstChild) return;
+    try {
+      const l = await ctx.api.get('/v1/admin/usage'), dit = (x) => `${x.fichiers} fichier${x.fichiers > 1 ? 's' : ''}, ${poids(x.octets)}${x.voix ? `, ${Math.max(1, Math.round(x.voix / 60))}\u00a0min de vocal` : ''}`;
+      corps.replaceChildren(l.length ? h('dl', { class: 'faits' }, l.map((x) => h('div', {}, h('dt', {}, x.prenom), h('dd', {}, x.mois.candidat.fichiers ? dit(x.mois.candidat) : 'Rien ce mois-ci', x.mois.equipe.fichiers ? h('small', {}, `Envoyé par vous : ${dit(x.mois.equipe)}`) : null)))) : h('p', { class: 'sous' }, 'Aucun fichier envoyé pour l’instant.'));
+    } catch (x) { d.open = false; ctx.signaler(x); }
+  } }, h('summary', {}, 'Qui utilise quoi ce mois-ci'), corps);
+  el.append(d);
 }
 
 /** Un brouillon ne reste que le temps de l'onglet ; l'ambiance et les emojis récents suivent l'appareil. */

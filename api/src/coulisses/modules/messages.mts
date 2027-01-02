@@ -45,9 +45,13 @@ async function prendre({ fichiers }: ContexteModule, v: unknown): Promise<Piece>
   const r = await fichiers.ranger(depot, n, nom);
   if (r === 'absent') return refuser('Le fichier n’est pas arrivé. Renvoyez-le.', 409, 'fichier_absent');
   if (r === 'inconnu') return refuser(n === 'document' ? 'Ce fichier ne passe pas. Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.' : 'Ce fichier ne passe pas.', 422, 'fichier_refuse');
-  const duree = n === 'voix' ? entier(o.duree, 3600) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, l = n === 'photo' ? entier(o.l, 9000) : undefined, h = n === 'photo' ? entier(o.h, 9000) : undefined;
+  const duree = n === 'voix' ? entier(o.duree, 86_400) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, l = n === 'photo' ? entier(o.l, 9000) : undefined, h = n === 'photo' ? entier(o.h, 9000) : undefined;
   return { nature: n, fichier: depot, ...r, ...(nom ? { nom } : {}), ...(duree ? { duree } : {}), ...(onde?.length ? { onde } : {}), ...(l && h ? { l, h } : {}) };
 }
+/** Ce que ce candidat a utilisé dans le mois, et ce que l'équipe lui a envoyé. Supprimer un message ne l'enlève pas : le service a été rendu. */
+export type Usage = { fichiers: number; octets: number; voix: number };
+export const cleUsage = (d: Date) => `usage-${d.toISOString().slice(0, 7)}`;
+const noter = (c: ContexteModule, qui: Qui, p: Piece) => changer<Partial<Record<Qui, Usage>>>(c, cleUsage(c.maintenant), (u) => { const x = u?.[qui] ?? { fichiers: 0, octets: 0, voix: 0 }; return { ...u, [qui]: { fichiers: x.fichiers + 1, octets: x.octets + p.octets, voix: x.voix + (p.duree ?? 0) } }; });
 const avancer = (c: ContexteModule) => changer<{ le: string }>(c, 'fil', () => ({ le: c.maintenant.toISOString() }));
 
 const sien = (qui: Qui) => {
@@ -91,10 +95,11 @@ const sien = (qui: Qui) => {
       const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, o.piece) } : {}) };
       try { await rayon.ecrire(`m-${id}`, m, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; return montrer((await rayon.lire<Message>(`m-${id}`))!.valeur); }
       await avancer(c);
+      if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
       return montrer(m);
     },
     /** Une place dans l'entrée du coffre, pour un seul fichier. */
-    'POST /depot': async (c: ContexteModule) => { const n = nature(objet(c.corps()).nature); const { fichiers } = c; await fichiers.compter(); return fichiers.deposer(n); },
+    'POST /depot': async (c: ContexteModule) => { const n = nature(objet(c.corps()).nature); const { fichiers } = c; await fichiers.surveiller(); return fichiers.deposer(n); },
     /** Où lire la pièce d'un message, pour une heure. Un document ne s'ouvre qu'une fois l'antivirus passé. */
     'GET /piece': async (c: ContexteModule) => {
       const id = c.requete.id ?? '', f = FORMAT_ID.test(id) ? await c.rayon.lire<Message>(`m-${id}`) : undefined, p = f?.valeur.piece ?? introuvable('Ce fichier n’existe plus.');

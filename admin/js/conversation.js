@@ -238,7 +238,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       const x = new XMLHttpRequest(), rate = (statut, message) => non(Object.assign(new Error(message), { statut }));
       x.upload.onprogress = (e) => { if (e.lengthComputable) objets.get(a.envoi)?.avance?.(e.loaded / e.total); };
       x.onload = () => (x.status < 300 ? oui() : rate(x.status === 400 || x.status === 403 ? 422 : 0, x.responseText.includes('EntityTooLarge') ? 'Ce fichier est trop lourd.' : 'L’envoi a été refusé. Recommencez.'));
-      x.onerror = x.ontimeout = () => rate(0, 'Pas de réseau.'); x.timeout = 300_000; x.open('POST', url); x.send(corpsF);
+      x.onerror = x.ontimeout = () => rate(0, 'Pas de réseau.'); x.timeout = 3_600_000; x.open('POST', url); x.send(corpsF);
     });
     objets.get(a.envoi)?.avance?.(1); a.depot = depot;
     return depot;
@@ -336,7 +336,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   }
 
   // --- enregistrer : toucher pour parler, ou garder le doigt appuyé et relâcher pour envoyer
-  const FORMATS = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'], VOCAL_MAX_S = 10 * 60;
+  const FORMATS = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'];
   let prend = null, appui = null, ignorer = false;
   async function commencer() {
     if (prend) return;
@@ -349,21 +349,21 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     p.rec = new MediaRecorder(p.flux, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32_000 });
     p.rec.addEventListener('dataavailable', (e) => { if (e.data.size) bouts.push(e.data); });
     p.fini = new Promise((ok) => { p.rec.addEventListener('stop', () => ok(new Blob(bouts, { type: (p.rec.mimeType || type || 'audio/mp4').split(';')[0] })), { once: true }); });
-    p.rec.start(); p.debut = performance.now(); vibrer(12);
+    navigator.wakeLock?.request('screen').then((v) => { if (prend === p) p.veille = v; else v.release(); }, () => {}); // l'écran reste allumé : un téléphone qui s'endort coupe le micro
+    p.rec.start(1000); p.debut = performance.now(); vibrer(12);
     const chrono = h('b', {}, '0:00'), vive = h('div', { class: 'cv-onde', 'aria-hidden': 'true' });
     prise.replaceChildren(h('button', { type: 'button', 'aria-label': 'Jeter ce vocal', onclick: () => finir(false) }, trait('jeter')), chrono, vive); prise.hidden = false; el.classList.add('prend'); bouton();
     try { p.ctx = new AudioContext(); const an = p.ctx.createAnalyser(); an.fftSize = 1024; p.ctx.createMediaStreamSource(p.flux).connect(an); p.lire = () => { const d = new Float32Array(an.fftSize); an.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((t, x) => t + x * x, 0) / d.length); }; } catch { p.lire = () => .05; }
     p.tic = setInterval(() => {
       const s = (performance.now() - p.debut) / 1000, v = p.lire(); p.mesures.push(v); chrono.textContent = minutes(s);
       const i = h('i'); i.style.height = `${Math.min(100, 10 + v * 420)}%`; vive.append(i); while (vive.children.length > 60) vive.firstChild.remove();
-      if (s >= VOCAL_MAX_S) finir(true);
     }, 90);
   }
   async function finir(garder) {
     const p = prend; if (!p) return; prend = null; clearInterval(p.tic);
     const duree = p.debut ? (performance.now() - p.debut) / 1000 : 0;
     if (p.rec && p.rec.state !== 'inactive') p.rec.stop();
-    const blob = p.fini ? await p.fini : null; p.flux?.getTracks().forEach((t) => t.stop()); p.ctx?.close().catch(() => {});
+    const blob = p.fini ? await p.fini : null; p.flux?.getTracks().forEach((t) => t.stop()); p.ctx?.close().catch(() => {}); p.veille?.release().catch(() => {});
     if (!prend) { prise.hidden = true; el.classList.remove('prend'); bouton(); }
     if (!garder || !vivant) return;
     if (duree < 1 || !blob?.size) { dire('Trop court. Parlez un peu plus longtemps.'); return; }
@@ -377,7 +377,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   }
 
   // --- photos et fichiers
-  const CHOIX_FICHIER = '.pdf,.docx,.xlsx,.pptx,image/jpeg,image/png,image/webp', COTE_MAX = 1600, LOURD = 15 * 1024 * 1024;
+  const CHOIX_FICHIER = '.pdf,.docx,.xlsx,.pptx,image/jpeg,image/png,image/webp', COTE_MAX = 1600, LOURD = 200 * 1024 * 1024;
   const fPhoto = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true }), fFichier = h('input', { type: 'file', accept: CHOIX_FICHIER, hidden: true });
   /** Le téléphone allège la photo, et le lieu où elle a été prise disparaît avec. */
   async function alleger(f) {
@@ -389,7 +389,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     for (const f of [...l].slice(0, 10)) {
       if (f.type.startsWith('image/') && !/svg/.test(f.type)) { try { const { blob, ...t } = await alleger(f); joindre(blob, { nature: 'photo', ...t }); } catch { dire('Cette photo ne s’ouvre pas. Essayez-en une autre.'); } }
       else if (!/\.(pdf|docx|xlsx|pptx)$/i.test(f.name)) dire('Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.');
-      else if (f.size > LOURD) dire('Ce fichier est trop lourd. 15 Mo au plus.');
+      else if (f.size > LOURD) dire('Ce fichier est trop lourd. 200 Mo au plus.');
       else joindre(f, { nature: 'document', nom: f.name.slice(0, 120) });
     }
   }

@@ -12,9 +12,13 @@ export type Nature = 'voix' | 'photo' | 'document';
 export type Piece = { nature: Nature; fichier: string; type: string; octets: number; nom?: string; duree?: number; onde?: number[]; l?: number; h?: number; refuse?: true };
 export type Depot = { depot: string; url: string; champs: Record<string, string> };
 const Mo = 1024 * 1024;
-export const TAILLES: Record<Nature, number> = { voix: 12 * Mo, photo: 6 * Mo, document: 15 * Mo };
+/**
+ * Pas de quota (décision du 2 janvier 2027) : on regarde d'abord ce que les gens utilisent vraiment. Ce plafond n'en est pas un :
+ * il dit seulement à Amazon où arrêter un envoi fou. Un vocal de dix heures passe dessous.
+ */
+export const TAILLES: Record<Nature, number> = { voix: 200 * Mo, photo: 50 * Mo, document: 200 * Mo };
 /** Le temps d'envoyer un gros fichier en 3G, et d'écouter un long vocal deux fois. */
-const ENVOI_S = 15 * 60, LECTURE_S = 60 * 60;
+const ENVOI_S = 60 * 60, LECTURE_S = 60 * 60;
 export const FORMAT_DEPOT = /^[a-z0-9]{32}$/;
 
 const debute = (o: Uint8Array, ...x: number[]) => x.every((v, i) => o[i] === v), mot = (o: Uint8Array, i: number, t: string) => [...t].every((c, k) => o[i + k] === c.charCodeAt(0));

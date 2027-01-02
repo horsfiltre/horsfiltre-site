@@ -402,10 +402,16 @@ test('fichiers : un document attend l’antivirus, un danger est effacé, et sup
   assert.equal((await m.appel('PUT', `${u}/modifier`, { id: a.msg.id, texte: 'x' }, { cookie })).statut, 422);
   await m.appel('PUT', `${u}/supprimer`, { id: a.msg.id }, { cookie }); assert.equal(coffre.objets.size, 0); assert.equal((await m.appel('GET', `${A}/piece`, undefined, { admin: true, requete: { id: a.msg.id } })).statut, 404);
 });
-test('fichiers : sans coffre, les mots passent toujours ; et il y a une limite par jour', async () => {
+test('fichiers : sans coffre, les mots passent toujours ; avec, aucun quota, mais on voit qui utilise quoi', async () => {
   const u = '/v1/coulisses/m/messages', s = await monde(); await s.ouvrir(); const c1 = await s.entrer();
   assert.equal((await s.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c1 })).statut, 503); assert.equal((await s.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie: c1 })).statut, 200);
-  const m = await monde({ coffre: new CoffreMemoire() }); await m.ouvrir(); const c2 = await m.entrer(); let r; for (let i = 0; i < 81; i++) r = await m.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c2 }); assert.equal(r!.statut, 429);
+  const coffre = new CoffreMemoire(), m = await monde({ coffre }), id = await m.ouvrir(), cookie = await m.entrer(); await m.ouvrir('Nora');
+  for (let i = 0; i < 120; i++) { // bien plus que l'ancien quota, avec un vocal d'un quart d'heure
+    const d = (await m.appel('POST', `${u}/depot`, { nature: 'voix' }, { cookie })).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from('....ftypM4A 0123')), type: '', analyse: 'attente' });
+    assert.equal((await m.appel('POST', u, { envoi: `abcdefgh${i}`, piece: { nature: 'voix', depot: d.depot, duree: 900 } }, { cookie })).statut, 200);
+  }
+  const l = (await m.appel('GET', '/v1/admin/usage', undefined, { admin: true })).json; assert.equal(l.length, 1); assert.deepEqual(l[0].mois.candidat, { fichiers: 120, octets: 120 * 16, voix: 120 * 900 }); assert.equal(l[0].id, id); assert.equal(l[0].prenom, 'Lina');
+  assert.equal((await m.appel('GET', '/v1/admin/usage', undefined, { cookie })).statut, 401);
 });
 
 test('administration : chaque module dit ce qui attend l’équipe, et un module en panne se tait sans bloquer la liste', async () => {
