@@ -1,12 +1,12 @@
 # Hors Filtre — règles du projet
 
-Site et plateforme d'un service d'accompagnement humain vers l'alternance, le stage et le premier emploi. Ces règles condensent le prompt maître v1.1 du 1er novembre 2026 ; le détail est dans `docs/brief/`. En cas de doute, l'ordre d'autorité est : ADR-0003, prompt maître, décisions de l'équipe, Étude, branche `refonte-accueil-pulse`, planches Pulse.
+Site et plateforme d'un service d'accompagnement humain vers l'alternance, le stage et le premier emploi. Ces règles condensent le prompt maître v1.1 du 1er novembre 2026 ; le détail est dans `docs/brief/`. En cas de doute, l'ordre d'autorité est : dernières décisions de l'équipe (ce fichier et `docs/PASSATION.md`), ADR du plus récent au plus ancien, prompt maître. Commencer par `docs/PASSATION.md` : où en est le projet, et la suite.
 
 ## Mode de travail
 - Mode **accompagné** : à la fin de chaque lot, un jalon (`docs/brief/plan.md`) ; on attend la réponse de l'équipe avant de continuer.
 - L'équipe exécute les commandes sensibles : comptes AWS, `terraform apply` en production, DNS, demande SES, fusion sur `main`. On prépare tout, avec un pas à pas PowerShell (Windows 10).
 - Une branche et une pull request par lot, commits conventionnels signés, deux contrôles obligatoires verts avant toute fusion.
-- Échéance : réservation et administration des créneaux en production le **17 novembre 2026**, sur le site statique actuel. Astro après.
+- Le site, la réservation et l'administration sont en production. Les Coulisses (espace des candidats) ne le sont pas : rien n'ouvre à de vrais candidats sans l'accord de l'équipe.
 
 ## Vérité (bloquant)
 - Rien d'inventé : aucun chiffre, témoignage, prénom, photo, école, entreprise, SIRET, prix ou délai sans source ou sans l'équipe.
@@ -19,10 +19,10 @@ Site et plateforme d'un service d'accompagnement humain vers l'alternance, le st
 
 ## Marque
 - Logo : fichiers du kit, jamais redessinés ; zone de protection d'un carré ; 120 px minimum en horizontal ; « hors filtre » jamais réécrit ; pas de ligature « fi ».
-- Signal `#FF5B1F` : l'action principale et « vous ». Jamais de texte Signal sur fond clair ; le texte d'un bouton Signal est en Encre `#121530`.
+- L'orange Signal n'est plus notre couleur : ni sur le site, ni dans Les Coulisses. Couleur du site et de l'action : bleu `#1F5C94` ; gris des tuiles `#F3F2F6`. Huit carrés foncés dans le logo, le neuvième s'échappe en couleur.
 - Un seul récit visuel : une grille de carrés, un carré qui s'en échappe.
 - Vouvoiement. Visages : ceux des candidats signés, avec accord écrit. L'équipe : prénoms, écoles, parcours, sans photo ni visage généré.
-- Direction **Pulse v3** (la Fusion est rejetée). Titres en Bricolage Grotesque, texte en Geist, Schibsted Grotesk réservée au logo, Caveat seulement pour la signature des parcours signés.
+- Direction du site en ligne : tuiles à la manière d'Apple, fond clair, tout centré, un titre court, un objet 3D réaliste par tuile. Texte et titres en Geist ; Schibsted Grotesk réservée au logo. Pulse v3, Bricolage Grotesque et Caveat sont abandonnés. Nouveau dessin des Coulisses : fond clair, en cours de choix ; le texte vit sur un fond uni, jamais sur une image.
 
 ## Mouvement
 - Chaque animation explique ou prouve. Au chargement, seule l'accroche bouge.
