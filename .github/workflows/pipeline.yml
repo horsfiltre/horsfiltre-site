@@ -69,6 +69,10 @@ jobs:
         # sécurité à partir de admin/config.production.json (admin/README.md).
         run: node scripts/construire-admin.mjs --environnement production
 
+      - name: Construire Les Coulisses (production) et contrôler le résultat
+        # Toujours, même quand elles ne sont pas publiées : une erreur se voit ici, pas le jour de l'ouverture (coulisses/README.md).
+        run: node scripts/construire-coulisses.mjs --environnement production
+
       - name: Valider le HTML
         run: npm run lint:html
 
@@ -144,4 +148,32 @@ jobs:
         run: |
           npx wrangler pages deploy dist/admin \
             --project-name=horsfiltre-admin \
+            --branch=main
+
+      # Les Coulisses suivent le même chemin, mais rien ne part sans la variable de dépôt COULISSES_EN_LIGNE, à « oui ».
+      # Absente au départ : fusionner ce fichier ne publie rien de nouveau.
+      - name: Vérifier que la porte des Coulisses est gardée
+        if: github.event_name == 'push' && vars.COULISSES_EN_LIGNE == 'oui'
+        # Cloudflare Access doit déjà répondre, aux deux adresses, avant la moindre mise en ligne. À retirer le jour de l'ouverture à tous.
+        run: |
+          for hote in coulisses.horsfiltre.fr horsfiltre-coulisses.pages.dev; do
+            reponse=$(curl -sS -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' "https://$hote/" || true)
+            if [[ ! "$reponse" =~ ^302\ https://[a-z0-9-]+\.cloudflareaccess\.com/ ]]; then
+              echo "::error::$hote n'est pas gardé par Cloudflare Access : rien n'est publié (coulisses/README.md)."
+              exit 1
+            fi
+          done
+
+      - name: Construire Les Coulisses (production)
+        if: github.event_name == 'push' && vars.COULISSES_EN_LIGNE == 'oui'
+        run: node scripts/construire-coulisses.mjs --environnement production
+
+      - name: Publier Les Coulisses sur Cloudflare Pages
+        if: github.event_name == 'push' && vars.COULISSES_EN_LIGNE == 'oui'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy dist/coulisses \
+            --project-name=horsfiltre-coulisses \
             --branch=main

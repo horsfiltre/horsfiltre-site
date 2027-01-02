@@ -5,7 +5,7 @@ name: Infrastructure
 on:
   pull_request:
     branches: [main]
-    paths: ["infra/**", "scripts/construire-api.mjs", "scripts/resume-plan.mjs", ".github/workflows/infrastructure.yml"]
+    paths: ["infra/**", "scripts/construire-api.mjs", "scripts/construire-moteur.mjs", "moteur-cv/**", "scripts/resume-plan.mjs", ".github/workflows/infrastructure.yml"]
   workflow_dispatch:
     inputs:
       action:
@@ -36,7 +36,7 @@ jobs:
     name: Validation de l'infrastructure
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +51,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run construire:api
+          node scripts/construire-moteur.mjs
 
       - name: Installer Terraform (version épinglée, empreinte vérifiée)
         env:
@@ -72,11 +73,23 @@ jobs:
           terraform init -backend=false -input=false -lockfile=readonly > /dev/null
           terraform validate -no-color
 
+      # Les essais imitent AWS (mock_provider) : aucun compte, aucun droit, et donc rien de privé dans ce journal public.
+      # Un dossier d'essais vide réussirait en silence : ne rien trouver est un échec.
+      - name: Essais de l'infrastructure
+        run: |
+          mapfile -t dossiers < <(find infra/terraform -name '*.tftest.hcl' -not -path '*/.terraform/*' -printf '%h\n' | sed 's#/tests$##' | sort -u)
+          if [ "${#dossiers[@]}" -eq 0 ]; then echo "::error::Aucun essai Terraform trouvé."; exit 1; fi
+          for dossier in "${dossiers[@]}"; do
+            echo "$dossier"
+            terraform -chdir="$dossier" init -backend=false -input=false > /dev/null
+            terraform -chdir="$dossier" test -no-color
+          done
+
   production:
     name: Production (${{ inputs.action }})
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment:
       name: production
     permissions:
@@ -101,6 +114,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run construire:api
+          node scripts/construire-moteur.mjs
 
       - name: Installer Terraform (version épinglée, empreinte vérifiée)
         env:
