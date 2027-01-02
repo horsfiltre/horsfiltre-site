@@ -5,6 +5,7 @@ import { creerNoyau } from './noyau.js';
 import { couperAlertes, entretenirAlertes, suivreAlertes } from './alertes.js';
 import { memoire, toutOublier } from './gestes.js';
 import { MODULES } from '../modules/index.js';
+import { portePerimee, surveillerPorte } from './acces.js';
 
 const $ = (id) => document.getElementById(id), scene = $('scene');
 const annoncer = (t) => { $('annonce').textContent = ''; setTimeout(() => { $('annonce').textContent = t; }, 50); };
@@ -32,6 +33,7 @@ async function demarrer() {
   let parti = 0;
   document.addEventListener('visibilitychange', () => { if (document.hidden) parti = Date.now(); else if (noyau && parti && Date.now() - parti > 60_000) noyau.reprendre().catch(() => {}); });
   suivreAlertes(() => noyau?.reprendre().catch(() => {}));
+  surveillerPorte(() => { if (!document.querySelector('.mot')) document.body.append(h('button', { type: 'button', class: 'mot', onclick: () => location.reload() }, 'Votre accès est à confirmer. Touchez pour continuer.')); });
   await entrer();
   garder().catch(() => {});
 }
@@ -43,6 +45,7 @@ async function garder() {
   await ranger();
   setTimeout(ranger, 5000);
 }
-demarrer().catch(() => {
-  scene.replaceChildren(h('section', { class: 'grandT' }, h('h1', { tabindex: '-1' }, 'Le rideau ne s’ouvre pas.'), h('p', {}, 'Vérifiez votre réseau, puis réessayez.'), h('button', { type: 'button', class: 'plein', onclick: () => location.reload() }, 'Réessayer')));
+demarrer().catch(async () => {
+  const [titre, quoi, bouton] = await portePerimee() ? ['Votre accès est à confirmer.', 'Identifiez-vous à nouveau. Vous reviendrez ici.', 'Continuer'] : ['Le rideau ne s’ouvre pas.', 'Vérifiez votre réseau, puis réessayez.', 'Réessayer'];
+  scene.replaceChildren(h('section', { class: 'grandT' }, h('h1', { tabindex: '-1' }, titre), h('p', {}, quoi), h('button', { type: 'button', class: 'plein', onclick: () => location.reload() }, bouton)));
 });

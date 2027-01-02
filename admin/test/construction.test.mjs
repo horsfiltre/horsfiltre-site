@@ -51,11 +51,13 @@ test('configuration : l’identifiant de client doit ressembler à un identifian
   for (const clientId of ['', 'court', 'A'.repeat(26), 'a'.repeat(40), 'abc def ghi jkl mno pqr', 42]) assert.match(erreurDe({ ...PROD(), clientId }, 'production'), /clientId/, JSON.stringify(clientId));
 });
 
-test('politique : elle ne nomme que l’API et la page de connexion, et rien de permissif', () => {
+test('politique : elle ne nomme que l’API, la page de connexion, le coffre et la banque de GIF, et rien de permissif', () => {
   const p = politiqueSecurite(PROD());
-  assert.match(p, /connect-src 'self' https:\/\/api\.horsfiltre\.fr https:\/\/horsfiltre-admin\.auth\.eu-west-3\.amazoncognito\.com;/);
+  assert.match(p, /connect-src 'self' https:\/\/api\.horsfiltre\.fr https:\/\/horsfiltre-admin\.auth\.eu-west-3\.amazoncognito\.com https:\/\/horsfiltre-coffre-452473973922\.s3\.eu-west-3\.amazonaws\.com https:\/\/api\.klipy\.com;/);
   assert.match(p, /^default-src 'none'; script-src 'self'; style-src 'self'/);
-  assert.doesNotMatch(p, /\*|unsafe|http:/);
+  // Le seul joker : la banque choisit elle-même les sous-domaines de ses images et de ses vidéos. Jamais pour un script ni pour un appel.
+  assert.deepEqual(p.split('; ').filter((d) => d.includes('*')).map((d) => d.split(' ')[0]), ['img-src', 'media-src']);
+  assert.doesNotMatch(p.replaceAll(' https://*.klipy.com', ''), /\*|unsafe|http:/);
   for (const d of ["form-action 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'"]) assert.ok(p.includes(d), d);
 });
 
@@ -93,6 +95,15 @@ test('script : la production est construite avec sa configuration, sa politique,
     const fichiers = tousLesFichiers(r.dossier);
     assert.ok(fichiers.includes('index.html') && fichiers.includes('js/main.js') && fichiers.includes('styles.css'));
     assert.ok(!fichiers.some((f) => /test|README|package\.json|config\.production/.test(f)), fichiers.join(', '));
+  } finally { rmSync(r.dossier, { recursive: true, force: true }); }
+});
+
+test('script : le détourage part avec l’administration, et chaque fichier partagé est le bon', () => {
+  const r = construire('production');
+  try {
+    for (const f of ['ouvrier.js', 'ort.mjs', 'ort.wasm', 'detoure.onnx']) assert.ok(readFileSync(join(r.dossier, 'detourage/1', f)).equals(readFileSync(join('coulisses/detourage/1', f))), f);
+    assert.ok(existsSync(join(r.dossier, '404.html')), 'sans elle, Cloudflare Pages rend l’accueil pour toute adresse inconnue');
+    assert.match(readFileSync(join(r.dossier, '_headers'), 'utf8'), /microphone=\(self\)/);
   } finally { rmSync(r.dossier, { recursive: true, force: true }); }
 });
 
