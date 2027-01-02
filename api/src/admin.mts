@@ -23,7 +23,7 @@ import { listerATraiter } from './a-traiter.mts';
 import { tachesDeTous } from './coulisses/administration.mts';
 import { lirePilotage } from './pilotage.mts';
 import { lireVeille } from './coulisses/alertes.mts';
-import { aSignaler } from './veille.mts';
+import { aSignaler, peutSonner } from './veille.mts';
 import { quiUtilise } from './coulisses/administration.mts';
 import { effaces } from './coulisses/effacement.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
@@ -373,7 +373,7 @@ export const ROUTES_ADMIN: Route[] = [
       c.deps.sante?.().catch((e: unknown) => { c.deps.journal?.({ niveau: 'erreur', evenement: 'sante_illisible', erreur: e instanceof Error ? e.name : 'inconnue' }); return undefined; }),
       d ? quiUtilise(c, d) : [],
     ]);
-    return json(200, { branchee: Boolean(c.deps.veille), sonne: Boolean(c.deps.veille?.sonner), veille: veille ? { vuLe: veille.vuLe, voyants: veille.voyants.map((v) => ({ ...v, depuis: veille.suivis[v.cle]?.depuis ?? null })), cout: veille.cout, passe: veille.passe } : null, sante: sante ?? null, usage: usage.slice(0, 5) });
+    return json(200, { branchee: Boolean(c.deps.veille), sonne: peutSonner(veille, c.maintenant), veille: veille ? { vuLe: veille.vuLe, voyants: veille.voyants.map((v) => ({ ...v, depuis: veille.suivis[v.cle]?.depuis ?? null })), cout: veille.cout, passe: veille.passe } : null, sante: sante ?? null, usage: usage.slice(0, 5) });
   }),
 
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {

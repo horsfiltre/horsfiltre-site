@@ -65,6 +65,8 @@ export interface Stockage {
   /** Atomique : échoue avec `creneau_indisponible` si le créneau n'est plus libre. */
   reserver(creneauId: string, reservation: Reservation): Promise<void>;
   lireReservation(id: string): Promise<Reservation | undefined>;
+  /** La personne a demandé l'effacement (ADR-0029) : sa réservation et ses rappels partent, et son créneau l'oublie. Recommencer ne fait rien. */
+  supprimerReservation(id: string): Promise<void>;
   /** Réservations confirmées dont l'échange est encore à venir : un échange passé ne compte plus. */
   compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number>;
   /** Atomique : la réservation passe à « annulée » et son créneau redevient libre. */
@@ -167,6 +169,11 @@ export class StockageMemoire implements Stockage {
   async lireReservation(id: string): Promise<Reservation | undefined> {
     const r = this.reservations.get(id);
     return r && { ...r };
+  }
+  async supprimerReservation(id: string): Promise<void> {
+    for (const c of this.creneaux.values()) if (c.reservationId === id) { c.statut = 'libre'; c.reservationId = null; }
+    for (const k of this.rappels) if (k.startsWith(`${id}#`)) this.rappels.delete(k);
+    this.reservations.delete(id);
   }
   async compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number> {
     return [...this.reservations.values()].filter((r) => r.empreinteEmail === empreinteEmail && r.statut === 'confirmee' && r.debut > maintenant).length;

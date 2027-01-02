@@ -152,6 +152,19 @@ export function definirContrat(fabrique: Fabrique): void {
     } finally { await fin(); }
   });
 
+  dans('effacer une réservation : elle disparaît, son créneau l’oublie, celui d’une autre ne bouge pas, et recommencer ne fait rien', async () => {
+    const { stockage, creneaux, reservation, fin } = await decor(2);
+    try {
+      const r = reservation(creneaux[0]!), autre = reservation(creneaux[1]!, 'autre@exemple.fr');
+      await stockage.reserver(creneaux[0]!.id, r); await stockage.reserver(creneaux[1]!.id, autre); await stockage.marquerRappelEnvoye(r.id, r.debut, 'veille');
+      await stockage.supprimerReservation(r.id); await stockage.supprimerReservation(r.id);
+      assert.equal(await stockage.lireReservation(r.id), undefined);
+      const c = (await stockage.lireCreneau(creneaux[0]!.id))!; assert.equal(c.statut, 'libre'); assert.equal(c.reservationId, null);
+      assert.equal(await stockage.marquerRappelEnvoye(r.id, r.debut, 'veille'), true);
+      assert.equal((await stockage.lireReservation(autre.id))!.statut, 'confirmee'); assert.equal((await stockage.lireCreneau(creneaux[1]!.id))!.statut, 'reserve');
+    } finally { await fin(); }
+  });
+
   dans('annuler libère le créneau ; annuler deux fois, ou une réservation inconnue, est refusé', async () => {
     const { stockage, creneaux, reservation, fin } = await decor(2);
     try {

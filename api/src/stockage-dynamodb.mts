@@ -286,6 +286,20 @@ export class StockageDynamoDB implements Stockage {
     return r.Item ? elementVersReservation(r.Item) : undefined;
   }
 
+  async supprimerReservation(id: string): Promise<void> {
+    const r = await this.lireReservation(id);
+    if (!r) return;
+    try {
+      await this.#doc.send(new UpdateCommand({
+        TableName: this.#table, Key: cleCreneau(r.accompagnantId, r.debut), UpdateExpression: 'SET #s = :libre, GSI2PK = :g2 REMOVE reservationId', ConditionExpression: 'reservationId = :rid',
+        ExpressionAttributeNames: { '#s': 'statut' }, ExpressionAttributeValues: { ':libre': 'libre', ':g2': 'CRENEAUX#libre', ':rid': id },
+      }));
+    } catch (e) { if (nomErreur(e) !== 'ConditionalCheckFailedException') throw e; } // créneau déjà parti, ou à quelqu'un d'autre
+    for (const x of await this.#lister(`RAPPEL#${id}`, '20')) await this.#doc.send(new DeleteCommand({ TableName: this.#table, Key: { PK: x.PK, SK: x.SK } }));
+    // La réservation en dernier : coupé avant, on la retrouve et on recommence.
+    await this.#doc.send(new DeleteCommand({ TableName: this.#table, Key: cleReservation(id) }));
+  }
+
   async compterReservationsActives(empreinteEmail: string, maintenant: string): Promise<number> {
     let total = 0;
     let suite: Record<string, unknown> | undefined;

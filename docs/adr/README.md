@@ -30,5 +30,8 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0024 | Les stickers, et le fond qui s’enlève dans le téléphone | 2 janvier 2027 | Proposée |
 | 0025 | La banque publique, les vidéos, et les préférés d’abord | 2 janvier 2027 | Proposée |
 | 0026 | Une seule veille, un seul écran, une seule sonnerie | 2 janvier 2027 | Proposée |
+| 0027 | Les Coulisses en production, fermées aux candidats | 2 janvier 2027 | Proposée |
+| 0028 | Le moteur de CV en production | 2 janvier 2027 | Proposée |
+| 0029 | Effacer un candidat, vraiment | 2 janvier 2027 | Proposée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.
