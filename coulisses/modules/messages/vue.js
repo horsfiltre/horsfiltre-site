@@ -8,6 +8,6 @@ export function affiches(ctx, d) {
 }
 export const gestes = { ouvrir: (ctx, d) => ouvrir(ctx, d) };
 export function ouvrir(ctx, d) {
-  const c = creerConversation({ moi: 'candidat', autre: ctx.moi.accompagnant, sous: 'Répond dans la journée', api: ctx.api, dire: ctx.dire, memoire: ctx.memoire, depart: d, plein: true });
+  const c = creerConversation({ moi: 'candidat', autre: ctx.moi.accompagnant, sous: 'Répond en semaine', api: ctx.api, dire: ctx.dire, memoire: ctx.memoire, depart: d, plein: true });
   ctx.ouvrir('Messages', c.el, { enFermant: () => { c.arreter(); ctx.relire(); } });
 }

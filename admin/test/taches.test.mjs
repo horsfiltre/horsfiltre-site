@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adresse, chezQui, depuis, geste, quoiFaire } from '../js/taches.js';
+import { adresse, chezQui, depuis, geste, nomTache, quoiFaire } from '../js/taches.js';
 import { ORDRE } from '../js/taches.js';
 import { PRIORITES } from '../../api/src/coulisses/noyau.mts';
 
@@ -12,4 +12,7 @@ test('depuis : lisible d’un coup d’œil, à l’heure de Paris', () => {
 test('balle : chaque offre est chez une seule personne', () => {
   assert.equal(chezQui({ etape: 'refusee' }, { quoi: 'patch' }), 'fini'); assert.equal(chezQui({ etape: 'envoyee' }, { quoi: 'patch' }), 'vous'); assert.equal(chezQui({ etape: 'envoyee' }, undefined, { proposee: {} }), 'candidat'); assert.equal(chezQui({ etape: 'prete' }), 'candidat'); assert.equal(chezQui({ etape: 'relancee' }), 'eux');
   assert.equal(adresse('A', { candidatureId: 'B' }), '#candidats/A/B'); assert.equal(adresse('A', { candidatureId: null, quoi: 'message' }), '#candidats/A/messages'); assert.equal(adresse('A', { candidatureId: null, quoi: 'relire' }), '#candidats/A/cv');
+});
+test('la carte dit combien de messages attendent, jamais « un » quand il y en a deux', () => {
+  assert.equal(nomTache({ quoi: 'message', titre: null, nombre: 2 }), '2 messages'); assert.equal(nomTache({ quoi: 'message', titre: null, nombre: 1 }), 'Un message'); assert.equal(nomTache({ quoi: 'patch', titre: 'Atelier Nord' }), 'Atelier Nord');
 });

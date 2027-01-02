@@ -10,7 +10,18 @@ import { introuvable, lienSur, ligne, objet, refuser, texteLong, version } from 
 export const ETAPES = ['a_relire', 'prete', 'envoyee', 'relancee', 'entretien', 'proposition', 'signee', 'refusee'] as const;
 export type Etape = (typeof ETAPES)[number];
 /** `etoffe` : la couleur de son affiche. Choisie une fois, elle ne change plus : c'est à elle qu'on reconnaît l'entreprise. */
-export type Candidature = { id: string; entreprise: string; poste: string; lien: string | null; etape: Etape; envoyeeLe: string; bougeLe: string; etoffe: number };
+export type Candidature = { id: string; entreprise: string; poste: string; lien: string | null; etape: Etape; /** Le jour où elle a été ajoutée, qu'elle soit partie ou non. */ envoyeeLe: string; bougeLe: string; etoffe: number; passages?: Passages };
+/** Le jour de chaque étape vraiment passée. Ajoutée « déjà envoyée » : le jour de l'envoi n'est pas connu, il n'y est pas. */
+export type Passages = Partial<Record<Etape, string>>;
+export const FINIES: readonly Etape[] = ['signee', 'refusee'];
+const AVANT_ENVOI: readonly Etape[] = ['a_relire', 'prete'];
+/** Revenir en arrière corrige une erreur de doigt : ce qui venait après n'a pas eu lieu. La première date d'une étape reste la bonne. */
+export function avancer(c: Candidature, etape: Etape, quand: string): Candidature {
+  const garde = Object.fromEntries(Object.entries(c.passages ?? {}).filter(([e]) => ETAPES.indexOf(e as Etape) < ETAPES.indexOf(etape))) as Passages;
+  return { ...c, etape, bougeLe: quand, passages: { ...garde, [etape]: c.passages?.[etape] ?? quand } };
+}
+/** Est-elle vraiment partie ? Une candidature abandonnée avant l'envoi ne compte pas comme envoyée. */
+export const partie = (c: Candidature) => (c.etape === 'refusee' && c.passages?.a_relire ? ETAPES.slice(2, 7).some((e) => c.passages![e]) : !AVANT_ENVOI.includes(c.etape));
 export const DOCUMENTS = ['patch', 'lettre', 'message', 'offre', 'entreprise'] as const;
 export type Documents = Partial<Record<(typeof DOCUMENTS)[number], string>>;
 /** L'offre imprimée par l'équipe, en PDF. Rangée en morceaux sous son empreinte ; seule cette fiche dit qu'elle est complète. */
@@ -33,7 +44,7 @@ async function ajouter({ rayon, corps, maintenant }: ContexteModule) {
   // La couleur la moins portée : deux affiches voisines ne se ressemblent pas.
   const portees = Array.from({ length: ETOFFES }, (_, i) => deja.filter((f) => f.valeur.etoffe === i).length), etoffe = portees.indexOf(Math.min(...portees));
   const quand = maintenant.toISOString(), id = nouvelIdentifiant();
-  const f = await rayon.ecrire<Candidature>(cleDe(id), { id, entreprise, poste, lien, etape, envoyeeLe: quand, bougeLe: quand, etoffe }, 0);
+  const f = await rayon.ecrire<Candidature>(cleDe(id), { id, entreprise, poste, lien, etape, envoyeeLe: quand, bougeLe: quand, etoffe, passages: etape === 'a_relire' ? { a_relire: quand } : {} }, 0);
   return { ...f.valeur, version: f.version, documents: {}, versionDocuments: 0, impression: null };
 }
 
@@ -73,11 +84,11 @@ export const candidatures: ModuleServeur = {
   id: 'candidatures', etat: 'ouvert', lit: ['cv', 'entretiens'],
   aFaire: async (c) => (await taches(c)).filter((t) => !t.jusqua).map(({ jusqua: _j, ...t }) => t),
   async nouvelles(c) {
-    const [{ candidatures: l }, cvs] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-')]), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur]));
+    const [{ candidatures: l }, cvs, rdv] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-'), c.autre('entretiens').lister<Entretien>('e-')]), repondu = new Set(rdv.map((f) => f.valeur.candidatureId)), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur]));
     return l.filter((x) => !['refusee', 'signee'].includes(x.etape)).flatMap((x) => {
       const p = cv.get(x.id)?.proposee, un = (cle: string, texte: string) => ({ cle: `${cle}:${x.id}`, titre: x.entreprise, texte });
-      return [p ? un(`cv-${p.empreinte}`, `${c.accompagnant} a repris votre CV. Voyez ce qui change.`) : null, x.etape === 'prete' && !p ? un('feu', 'Feu vert. Votre candidature peut partir.') : null, x.documents.patch ? un('patch', 'Votre patch est prêt.') : null,
-        x.etape === 'envoyee' && x.documents.message && c.maintenant.getTime() - Date.parse(x.bougeLe) >= RELANCE_MS ? un('relance', 'Pas de réponse depuis sept jours. Votre relance est écrite.') : null].filter((y) => y !== null);
+      return [p ? un(`cv-${p.empreinte}`, cv.get(x.id)?.actuelle ? `${c.accompagnant} a repris votre CV. Voyez ce qui change.` : `${c.accompagnant} a écrit votre CV. Dites si c’est bien vous.`) : null, x.etape === 'prete' && !p ? un('feu', 'Feu vert. Votre candidature peut partir.') : null, x.documents.patch ? un('patch', 'Votre patch est prêt.') : null,
+        x.etape === 'envoyee' && !repondu.has(x.id) && x.documents.message && c.maintenant.getTime() - Date.parse(x.passages?.envoyee ?? x.bougeLe) >= RELANCE_MS ? un('relance', 'Toujours pas de réponse ? Votre relance est écrite.') : null].filter((y) => y !== null);
     });
   },
   routes: {
@@ -86,7 +97,7 @@ export const candidatures: ModuleServeur = {
     'PUT /etape': async ({ rayon, corps, maintenant }) => {
       const o = objet(corps()), etape = ETAPES.slice(2).find((e) => e === o.etape) ?? refuser('Choisissez une étape.'), f = typeof o.id === 'string' ? await rayon.lire<Candidature>(cleDe(o.id)) : undefined;
       if (!f) return introuvable('Cette candidature n’existe plus.');
-      const r = await rayon.ecrire<Candidature>(cleDe(f.valeur.id), { ...f.valeur, etape, bougeLe: maintenant.toISOString() }, version(o.version));
+      const r = await rayon.ecrire<Candidature>(cleDe(f.valeur.id), avancer(f.valeur, etape, maintenant.toISOString()), version(o.version));
       return { ...r.valeur, version: r.version };
     },
     'POST /impression': lireImpression,
@@ -130,7 +141,7 @@ export const candidatures: ModuleServeur = {
       const o = objet(corps()), f = await rayon.lire<Candidature>(cleDe(String(o.id ?? '')));
       if (!f) return introuvable('Cette candidature n’existe plus.');
       if (f.valeur.etape !== 'a_relire') return { ...f.valeur, version: f.version }; // déjà donné, ou déjà partie
-      const r = await rayon.ecrire<Candidature>(cleDe(f.valeur.id), { ...f.valeur, etape: 'prete', bougeLe: maintenant.toISOString() }, version(o.version));
+      const r = await rayon.ecrire<Candidature>(cleDe(f.valeur.id), avancer(f.valeur, 'prete', maintenant.toISOString()), version(o.version));
       return { ...r.valeur, version: r.version };
     },
     'PUT /document': async ({ rayon, corps }) => {

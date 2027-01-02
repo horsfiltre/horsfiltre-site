@@ -66,8 +66,8 @@ export function creerNoyau({ scene, api, moi, modules, sortir, alertes, deconnec
     demander(id, quoi, ...reste) {
       if (!m.lit?.includes(id)) throw new Error(`lecture_non_declaree:${m.id}:${id}`);
       const f = vues.get(id)?.gestes?.[quoi], d = donnees.get(id);
-      if (!f || !d) { dire('Cette page se repose un instant.'); return undefined; }
-      try { return f(contextes.get(id), d, ...reste); } catch (e) { signaler(id, e.name); dire('Cette page se repose un instant.'); return undefined; }
+      if (!f || !d) { dire('Cette page ne s’ouvre pas. Réessayez dans un instant.'); return undefined; }
+      try { return f(contextes.get(id), d, ...reste); } catch (e) { signaler(id, e.name); dire('Cette page ne s’ouvre pas. Réessayez dans un instant.'); return undefined; }
     },
     memoire: memoire(`m:${m.id}`), ouvrir, fermer, dire,
     /** Après une écriture : on relit ce module et ceux qui dépendent de lui, puis la scène suit. */
@@ -85,7 +85,7 @@ export function creerNoyau({ scene, api, moi, modules, sortir, alertes, deconnec
     }
   }
   const essayer = (m, quoi, defaut) => { const v = vues.get(m.id), d = donnees.get(m.id); if (!v?.[quoi] || !d) return defaut; try { return v[quoi](contextes.get(m.id), d) ?? defaut; } catch (e) { echecs.add(m.id); signaler(m.id, e.name); return defaut; } };
-  const geste = (m, f) => (depuis) => { try { const r = f(depuis); r?.catch?.(() => dire('Cette page se repose un instant.')); } catch (e) { signaler(m.id, e.name); dire('Cette page se repose un instant.'); } };
+  const geste = (m, f) => (depuis) => { try { const r = f(depuis); r?.catch?.(() => dire('Cette page ne s’ouvre pas. Réessayez dans un instant.')); } catch (e) { signaler(m.id, e.name); dire('Cette page ne s’ouvre pas. Réessayez dans un instant.'); } };
 
   // ------------------------------------------------------------------------------------------ la scène
 
@@ -105,7 +105,11 @@ export function creerNoyau({ scene, api, moi, modules, sortir, alertes, deconnec
   function dessiner() {
     const unes = tous.flatMap((m) => essayer(m, 'affiches', []).map((a) => ({ ...a, geste: geste(m, a.geste) }))).sort((a, b) => a.rang - b.rang).slice(0, AFFICHES);
     if (aProposer() && !choixAlertes.lire('plus-tard') && unes.length < AFFICHES) unes.push({ haut: 'Les Coulisses', titre: 'Soyez prévenu.', texte: 'Un patch prêt, une heure à choisir : votre téléphone vous le dit.', bouton: 'Me prévenir', etoffe: ENCRE, nom: 'Les Coulisses', geste: prevenir });
-    if (!unes.length) unes.push({ haut: 'Les Coulisses', titre: `${moi.prenom}, vous y êtes.`, texte: `${moi.accompagnant} prépare votre première étape. Elle arrivera ici.`, etoffe: 0, nom: 'Les Coulisses' });
+    // Rien à faire : chaque module dit ce qui est en cours (`point`). L'accueil ne devine rien, et n'annonce pas ce que fait l'équipe.
+    if (!unes.length) {
+      const points = tous.map((m) => essayer(m, 'point', null)).filter(Boolean), neuf = points.every((p) => p.vide) && !echecs.size;
+      unes.push({ haut: 'Les Coulisses', titre: neuf ? `${moi.prenom}, vous y êtes.` : `Bonjour ${moi.prenom}.`, texte: [...points.map((p) => p.texte), echecs.size ? 'Une partie de la page ne s’affiche pas. Rechargez-la dans un instant.' : ''].filter(Boolean).join(' '), etoffe: 0, nom: 'Les Coulisses' });
+    }
     const garde = scene.querySelector('.affiches')?.scrollLeft ?? 0, haut = scrollY;
     const points = h('div', { class: 'points', 'aria-hidden': 'true', hidden: unes.length < 2 }, unes.map(() => h('i')));
     const affiches = h('div', { class: 'affiches', tabindex: '0', role: 'region', 'aria-label': 'Maintenant' }, unes.map((u) => h('article', { class: 'une' }, drap(u.etoffe, u.nom), h('div', { class: 'ombre' }), h('small', {}, u.haut), h('h2', { tabindex: '-1' }, u.titre), h('p', {}, u.texte), u.bouton ? h('button', { type: 'button', class: 'plein', onclick: () => u.geste() }, u.bouton) : null)));
@@ -113,12 +117,12 @@ export function creerNoyau({ scene, api, moi, modules, sortir, alertes, deconnec
     affiches.addEventListener('scroll', () => requestAnimationFrame(suivre), { passive: true });
     const etages = tous.filter((m) => m.place === 'etage').map((m) => {
       const e = essayer(m, 'etage', null);
-      if (echecs.has(m.id)) return h('section', { class: 'etage' }, h('h3', {}, m.titre), h('div', { class: 'rang' }, h('button', { type: 'button', class: 'lecon repose', onclick: async (ev) => { ev.currentTarget.disabled = true; await charger(m); redessiner(); } }, drap(ENCRE, m.titre), h('div', { class: 'ombre' }), h('b', {}, 'Se repose un instant'), h('em', {}, 'Touchez pour réessayer'))));
+      if (echecs.has(m.id)) return h('section', { class: 'etage' }, h('h3', {}, m.titre), h('div', { class: 'rang' }, h('button', { type: 'button', class: 'lecon repose', onclick: async (ev) => { ev.currentTarget.disabled = true; await charger(m); redessiner(); } }, drap(ENCRE, m.titre), h('div', { class: 'ombre' }), h('b', {}, 'Ne s’affiche pas'), h('em', {}, 'Touchez pour réessayer'))));
       return e?.cartes?.length ? h('section', { class: 'etage' }, h('h3', {}, e.titre, e.sous ? h('span', {}, e.sous) : null), h('div', { class: 'rang' }, e.cartes)) : null;
     });
     const nouveaux = coin ? essayer(coin, 'signal', 0) : 0;
     const rond = coin && donnees.has(coin.id) ? h('button', { type: 'button', class: `rond${nouveaux ? ' neuf' : ''}`, 'aria-label': `${coin.titre}${nouveaux ? `, ${nouveaux} nouveau${nouveaux > 1 ? 'x' : ''}` : ''}`, onclick: () => geste(coin, () => vues.get(coin.id).ouvrir(contextes.get(coin.id), donnees.get(coin.id)))() }, [...(moi.accompagnant || '·')][0].toLocaleUpperCase('fr')) : null;
-    scene.replaceChildren(h('h1', { class: 'invisible' }, `Les Coulisses de ${moi.prenom}`), rond ?? '', affiches, points, ...etages.filter(Boolean), h('footer', { class: 'fin' }, aProposer() ? h('button', { type: 'button', onclick: prevenir }, 'Être prévenu sur ce téléphone') : null, h('button', { type: 'button', onclick: deconnecter }, 'Se déconnecter de cet appareil')));
+    scene.replaceChildren(h('h1', { class: 'invisible' }, `Les Coulisses de ${moi.prenom}`), rond ?? '', affiches, points, ...etages.filter(Boolean), h('footer', { class: 'bord' }, aProposer() ? h('button', { type: 'button', onclick: prevenir }, 'Être prévenu sur ce téléphone') : null, h('button', { type: 'button', onclick: deconnecter }, 'Se déconnecter de cet appareil')));
     affiches.scrollLeft = garde; scrollTo(0, haut); suivre();
   }
 

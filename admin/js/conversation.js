@@ -97,12 +97,20 @@ const peint = (() => {
   return (e) => { vide ??= dessin('\u{1FFFE}'); if (!vus.has(e)) vus.set(e, dessin(e) !== vide); return vus.get(e); };
 })();
 
+/** Un message compte comme vu après ce temps sous les yeux : le croiser en faisant défiler ne suffit pas. */
+const REGARD_MS = 700;
+const nonLus = (recus, moi, lu) => recus.filter((m) => m.de !== moi && !m.supprime && m.le > lu);
+/** Jusqu'où c'est lu : on s'arrête au premier message qui n'est pas passé sous les yeux, même si les suivants l'ont été. */
+export function lireJusqua(recus, moi, lu, vus) { let r = null; for (const m of nonLus(recus, moi, lu)) { if (!vus.has(m.id)) break; r = m.le; } return r; }
+/** Un message est à l'écran quand on en voit plus de la moitié, ou qu'il occupe la moitié de la place. `haut` et `bas` : la zone libre. */
+export const aLEcran = (r, haut, bas) => { const vu = Math.min(r.bottom, bas) - Math.max(r.top, haut); return vu > 0 && vu >= Math.min((r.bottom - r.top) * .6, (bas - haut) / 2); };
+
 /**
  * `moi` : 'candidat' ou 'equipe'. `autre` : le prénom de l'autre. `api(methode, chemin, corps)` : les adresses du module `messages`.
  * `plein` : occupe tout l'écran, et suit le clavier du téléphone. Rend l'élément, et de quoi l'arrêter.
  */
 export function creerConversation({ moi, autre, sous = '', api, dire, memoire, depart, plein = false, clair = false, lus = () => {} }) {
-  let recus = depart?.messages ?? [], repere = depart?.repere ?? -1, vu = depart?.vu ?? null, ecrit = false;
+  let recus = depart?.messages ?? [], repere = depart?.repere ?? -1, vu = depart?.vu ?? null, lu = depart?.lu ?? '', ecrit = false;
   const blobs = new Map(), objets = new Map(); // par numéro d'envoi : le même avant et après l'arrivée
   let attente = memoire.lire('attente') ?? [], recents = memoire.lire('recents') ?? [], refus = null;
   let cite = null, edite = null, pourQui = null, cherche = '', vivant = true, minuteur, geste = Date.now(), dernierEcrit = 0, panneau = false, part = false, coupe = false;
@@ -153,7 +161,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     l.forEach((m, i) => { const j = jourDe(m.le); if (!i || jourDe(l[i - 1].le) !== j) { const k = `jour-${j}`; if (!lignes.has(k)) lignes.set(k, { el: h('div', { class: 'cv-jour' }, j) }); voulu.push(lignes.get(k).el); } voulu.push(ligne(m, l[i - 1], l[i + 1])); });
     if (!l.length) voulu.push(h('p', { class: 'cv-vide' }, cherche ? 'Aucun message avec ce mot.' : `Écrivez à ${autre}. Même juste un emoji.`));
     const fin = l.at(-1);
-    suite.replaceChildren(...(ecrit && !cherche ? [h('div', { class: 'cv-ecrit', role: 'img', 'aria-label': `${autre} écrit` }, h('i'), h('i'), h('i'))] : []), ...(fin?.de === moi && !cherche ? [h('div', { class: 'cv-vu' }, fin.attend ? (refus === fin.id.slice(8) ? '' : coupe ? 'Partira avec le réseau' : 'Envoi…') : vu && vu > fin.le ? 'Vu' : 'Envoyé')] : []));
+    suite.replaceChildren(...(ecrit && !cherche ? [h('div', { class: 'cv-ecrit', role: 'img', 'aria-label': `${autre} écrit` }, h('i'), h('i'), h('i'))] : []), ...(fin?.de === moi && !cherche ? [h('div', { class: 'cv-vu' }, fin.attend ? (refus === fin.id.slice(8) ? '' : coupe ? 'Partira avec le réseau' : 'Envoi…') : vu && vu >= fin.le ? 'Vu' : 'Envoyé')] : []));
     voulu.push(suite);
     // On ne touche que ce qui change : une page relue toutes les trois secondes ne doit ni clignoter, ni perdre le doigt posé dessus.
     if (voulu.length !== fil.children.length || voulu.some((x, i) => x !== fil.children[i])) fil.replaceChildren(...voulu);
@@ -173,7 +181,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   // --- ce qui vient du serveur
   function recevoir(r) {
     const avant = JSON.stringify([ecrit, vu]), bas = enBas();
-    vu = r.vu ?? vu; ecrit = Boolean(r.ecrit);
+    vu = r.vu ?? vu; ecrit = Boolean(r.ecrit); if (r.lu > lu) lu = r.lu;
     if (r.messages) {
       const neufs = r.messages.filter((m) => !connus.has(m.id) && m.de !== moi);
       recus = r.messages; repere = r.repere; for (const m of recus) connus.add(m.id);
@@ -181,10 +189,37 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       for (const k of lignes.keys()) if (!ids.has(k) && !k.startsWith('jour-') && !k.startsWith('attente-')) lignes.delete(k);
       if (neufs.length) ecrit = false;
       dessiner(bas); neufs.forEach((m) => arriver(m.id)); if (neufs.length) { vibrer(8); feter(neufs.at(-1).texte); }
-      if (r.nouveaux) marquerLu();
+      if (!arrive) arriverLire();
     } else if (avant !== JSON.stringify([ecrit, vu])) dessiner(bas);
+    regarder();
   }
-  const marquerLu = () => { if (!document.hidden) api('PUT', '/lu', {}).then(lus, () => {}); };
+
+  // --- « lu » : seulement ce qui est passé sous les yeux. La conversation peut être ouverte plus bas dans la page, ou derrière une fenêtre.
+  const vus = new Set(); let regard = 0, arrive = false;
+  const present = () => vivant && !document.hidden && document.hasFocus();
+  function visible(m) {
+    const b = lignes.get(m.id)?.el.firstChild; if (!b?.isConnected) return false;
+    const r = b.getBoundingClientRect(), f = fil.getBoundingClientRect(), haut = Math.max(0, f.top + tete.offsetHeight), bas = Math.min(innerHeight, f.bottom - pied.offsetHeight);
+    if (!aLEcran(r, haut, bas)) return false;
+    return fil.contains(document.elementFromPoint(r.left + r.width / 2, (Math.max(r.top, haut) + Math.min(r.bottom, bas)) / 2)); // rien ne le recouvre
+  }
+  function regarder() {
+    if (regard || !present()) return;
+    const la = nonLus(recus, moi, lu).filter(visible); if (!la.length) return;
+    regard = setTimeout(async () => {
+      regard = 0; if (!present()) return;
+      for (const m of la) if (visible(m)) vus.add(m.id);
+      const jusqua = lireJusqua(recus, moi, lu, vus);
+      if (jusqua) try { await api('PUT', '/lu', { jusqua }); if (jusqua > lu) lu = jusqua; lus(); } catch { return; /* la prochaine lecture recommencera */ }
+      if (nonLus(recus, moi, lu).some((m) => !vus.has(m.id) && visible(m))) regarder();
+    }, REGARD_MS);
+  }
+  /** À l'ouverture, on arrive en bas ; sauf si les nouveaux messages n'y tiennent pas : alors sur le premier d'entre eux. */
+  function arriverLire() {
+    arrive = true; const b = lignes.get(nonLus(recus, moi, lu)[0]?.id)?.el; if (!b) return;
+    const y = b.getBoundingClientRect().top - fil.getBoundingClientRect().top + fil.scrollTop, place = fil.clientHeight - tete.offsetHeight - pied.offsetHeight;
+    if (fil.clientHeight && fil.scrollHeight - pied.offsetHeight - y > place) { colle = 0; fil.scrollTo({ top: y - tete.offsetHeight - 12, behavior: 'instant' }); }
+  }
   const remplacer = (m) => { recus = recus.map((x) => (x.id === m.id ? m : x)); dessiner(); };
   async function relire() {
     clearTimeout(minuteur);
@@ -193,6 +228,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       try { if (attente.length) await partir(); const r = await api('GET', `/direct?repere=${repere}`); if (coupe) { coupe = false; etat.textContent = sous; dessiner(); } recevoir(r); }
       catch (e) { if (!e.statut && !coupe) { coupe = true; etat.textContent = 'Pas de réseau'; dessiner(); } }
     }
+    regarder();
     if (vivant) minuteur = setTimeout(relire, Date.now() - geste > CALME_APRES_MS ? RELIRE_CALME_MS : RELIRE_MS);
   }
   const revenir = () => { if (!document.hidden) { geste = Date.now(); relire(); } };
@@ -668,11 +704,11 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   taille.observe(tete); taille.observe(pied); taille.observe(el);
   const vue = plein ? window.visualViewport : null, suivreClavier = () => { el.style.height = `${vue.height}px`; el.style.transform = vue.offsetTop ? `translateY(${vue.offsetTop}px)` : ''; el.classList.toggle('clavier', innerHeight - vue.height > 120); };
   vue?.addEventListener('resize', suivreClavier); vue?.addEventListener('scroll', suivreClavier);
-  document.addEventListener('visibilitychange', revenir); addEventListener('online', revenir);
+  document.addEventListener('visibilitychange', revenir); addEventListener('online', revenir); addEventListener('focus', regarder); addEventListener('resize', regarder);
+  addEventListener('scroll', regarder, { capture: true, passive: true }); // le fil, ou la page autour de lui
 
   texte.value = memoire.lire('brouillon') ?? ''; vetir(); dessiner(false);
-  requestAnimationFrame(() => { ajuster(); descendre(); });
-  if (depart?.nouveaux) marquerLu();
+  requestAnimationFrame(() => { ajuster(); descendre(); if (depart) arriverLire(); regarder(); });
   minuteur = setTimeout(relire, depart ? 400 : 0);
-  return { el, arreter() { vivant = false; finir(false); taireClip(); son.pause(); son.removeAttribute('src'); voyant.disconnect(); for (const b of blobs.values()) URL.revokeObjectURL(b.url); clearTimeout(minuteur); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
+  return { el, arreter() { vivant = false; finir(false); taireClip(); son.pause(); son.removeAttribute('src'); voyant.disconnect(); for (const b of blobs.values()) URL.revokeObjectURL(b.url); clearTimeout(minuteur); clearTimeout(regard); removeEventListener('focus', regarder); removeEventListener('resize', regarder); removeEventListener('scroll', regarder, { capture: true }); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
 }

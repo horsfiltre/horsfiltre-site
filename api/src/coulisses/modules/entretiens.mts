@@ -1,7 +1,7 @@
 // Les entretiens : quand, avec qui, ce qu'il faut répéter avant, et comment ça s'est passé.
 import { nouvelIdentifiant } from '../../../../shared/src/index.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
-import type { Candidature } from './candidatures.mts';
+import { FINIES, type Candidature } from './candidatures.mts';
 import { quandDit } from '../mots.mts';
 import { introuvable, ligne, objet, refuser, texteLong, version } from './outils.mts';
 
@@ -11,12 +11,12 @@ export type Entretien = { id: string; candidatureId: string; type: 'rh' | 'techn
 const HEURE = 3_600_000;
 const liste = async ({ rayon, autre }: ContexteModule) => {
   const noms = new Map((await autre('candidatures').lister<Candidature>('c-')).map((f) => [f.valeur.id, f.valeur]));
-  return { entretiens: (await rayon.lister<Entretien>('e-')).flatMap((f) => { const c = noms.get(f.valeur.candidatureId); return c ? [{ ...f.valeur, version: f.version, entreprise: c.entreprise, poste: c.poste, etoffe: c.etoffe }] : []; }).sort((a, b) => a.debut.localeCompare(b.debut)) };
+  return { entretiens: (await rayon.lister<Entretien>('e-')).flatMap((f) => { const c = noms.get(f.valeur.candidatureId); return c ? [{ ...f.valeur, version: f.version, entreprise: c.entreprise, poste: c.poste, etoffe: c.etoffe, finie: FINIES.includes(c.etape) }] : []; }).sort((a, b) => a.debut.localeCompare(b.debut)) };
 };
 
 export const entretiens: ModuleServeur = {
   id: 'entretiens', etat: 'ouvert', lit: ['candidatures'],
-  nouvelles: async (c) => (await liste(c)).entretiens.filter((e) => !e.retour).flatMap((e) => {
+  nouvelles: async (c) => (await liste(c)).entretiens.filter((e) => !e.retour && !e.finie).flatMap((e) => {
     const dans = Date.parse(e.debut) - c.maintenant.getTime(), un = (cle: string, texte: string, urgent = false) => ({ cle: `${cle}:${e.id}:${e.debut}`, titre: e.entreprise, texte, urgent });
     if (dans <= 0) return dans < -HEURE && dans > -48 * HEURE ? [un('apres', 'Alors, cet entretien ? Trois touches suffisent.')] : [];
     return [e.questions ? un('questions', 'Vos questions sont prêtes. Répétez-les à voix haute.') : null, dans <= 65 * 60_000 ? un('heure', `Votre entretien commence bientôt. ${quandDit(e.debut, c.maintenant)}.`, true) : dans <= 24 * HEURE ? un('veille', `Votre entretien : ${quandDit(e.debut, c.maintenant)}.`) : null].filter((x) => x !== null);
