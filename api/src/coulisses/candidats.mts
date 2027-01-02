@@ -7,9 +7,11 @@ export type EtatAcces = 'invite' | 'actif' | 'suspendu';
 export type Candidat = {
   id: string; prenom: string; email: string; recherche: Recherche; accompagnantId: string; etat: EtatAcces;
   creeLe: string; inviteLe: string | null; premiereVisite: string | null; derniereVisite: string | null; cle: boolean;
+  /** Son effacement est commencé : plus rien ne peut rouvrir son accès, ni écrire chez lui. */
+  effacement?: string;
 };
-const PROFIL = 'profil', LISTE = 'CANDIDATS';
-const tiroir = (id: string) => `CAND#${id}`, parEmail = (email: string) => `CANDMAIL#${empreinteEmail(email)}`;
+export const PROFIL = 'profil', LISTE = 'CANDIDATS';
+export const tiroir = (id: string) => `CAND#${id}`, parEmail = (email: string) => `CANDMAIL#${empreinteEmail(email)}`;
 
 export class Candidats {
   private readonly m: Magasin;
@@ -41,7 +43,7 @@ export class Candidats {
     for (let essai = 0; ; essai++) {
       const f = await this.lire(id);
       if (!f) return undefined;
-      try { return (await this.m.ecrire(tiroir(id), PROFIL, { ...f.valeur, ...change }, f.version)).valeur; } catch (e) { if (!(e instanceof ErreurVersion) || essai > 3) throw e; }
+      try { return (await this.m.ecrire(tiroir(id), PROFIL, { ...f.valeur, ...change, ...(f.valeur.effacement ? { etat: 'suspendu' as const } : {}) }, f.version)).valeur; } catch (e) { if (!(e instanceof ErreurVersion) || essai > 3) throw e; }
     }
   }
 }
@@ -61,8 +63,9 @@ export class Sessions {
   async ouvrir(candidatId: string, acces: string | undefined, maintenant: Date): Promise<string> {
     const jeton = randomBytes(32).toString('base64url'), h = empreinte(jeton), fin = maintenant.getTime() + DUREE_SESSION_JOURS * 86_400_000;
     const session: Session = { candidatId, creeLe: maintenant.toISOString(), expireLe: new Date(fin).toISOString(), ...(acces ? { acces: { jeton: acces, jusqua: new Date(maintenant.getTime() + 55 * 60_000).toISOString() } } : {}) };
-    await this.m.ecrire(`SESSION#${h}`, PROFIL, session, 0, Math.floor(fin / 1000));
+    // Le renvoi d'abord : une session qui existe est toujours retrouvable depuis son candidat, donc toujours effaçable.
     await this.m.ecrire(tiroir(candidatId), `session#${h}`, {}, 0, Math.floor(fin / 1000));
+    await this.m.ecrire(`SESSION#${h}`, PROFIL, session, 0, Math.floor(fin / 1000));
     return jeton;
   }
   async lire(jeton: string | undefined, maintenant: Date): Promise<Session | undefined> {
@@ -86,8 +89,10 @@ export class Defis {
   private readonly m: Magasin;
   constructor(magasin: Magasin) { this.m = magasin; }
   async ouvrir(defi: Omit<Defi, 'essais'> | undefined, maintenant: Date): Promise<string> {
-    const jeton = randomBytes(32).toString('base64url');
-    await this.m.ecrire(`DEFI#${empreinte(jeton)}`, PROFIL, defi ? { ...defi, essais: 0 } : null, 0, Math.floor(maintenant.getTime() / 1000) + 900);
+    const jeton = randomBytes(32).toString('base64url'), h = empreinte(jeton), fin = Math.floor(maintenant.getTime() / 1000) + 900;
+    // Un défi porte l'adresse : son numéro est noté à côté d'elle, pour qu'un effacement le retrouve.
+    if (defi) await this.m.ecrire(parEmail(defi.email), `defi#${h}`, {}, 0, fin);
+    await this.m.ecrire(`DEFI#${h}`, PROFIL, defi ? { ...defi, essais: 0 } : null, 0, fin);
     return jeton;
   }
   /** Chaque lecture compte un essai ; au sixième, il faut un nouveau code. */
@@ -102,7 +107,11 @@ export class Defis {
     const t = `DEFI#${empreinte(jeton)}`, f = await this.m.lire<Defi>(t, PROFIL);
     if (f?.valeur) await this.m.ecrire(t, PROFIL, { ...f.valeur, session }, f.version);
   }
-  fermer(jeton: string): Promise<void> { return this.m.supprimer(`DEFI#${empreinte(jeton)}`, PROFIL); }
+  async fermer(jeton: string): Promise<void> {
+    const h = empreinte(jeton), f = await this.m.lire<Defi | null>(`DEFI#${h}`, PROFIL);
+    await this.m.supprimer(`DEFI#${h}`, PROFIL);
+    if (f?.valeur) await this.m.supprimer(parEmail(f.valeur.email), `defi#${h}`);
+  }
 }
 export const cookieSession = (jeton: string) => `${COOKIE_SESSION}=${jeton}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${DUREE_SESSION_JOURS * 86_400}`;
 export const cookieEfface = `${COOKIE_SESSION}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;

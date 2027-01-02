@@ -15,6 +15,8 @@ export interface Magasin {
   /** `version` : celle qu'on a lue (0 pour une création). Si quelqu'un a écrit entre-temps, rien ne change et `ErreurVersion` est levée. */
   ecrire<T>(tiroir: string, cle: string, valeur: T, version: number, expireLe?: number): Promise<Fiche<T>>;
   supprimer(tiroir: string, cle: string): Promise<void>;
+  /** Les clés seulement, jamais ce qu'elles contiennent : un tiroir plein de PDF se compte sans se charger en mémoire. */
+  cles(tiroir: string, prefixe?: string, max?: number): Promise<string[]>;
 }
 
 export class MagasinMemoire implements Magasin {
@@ -31,6 +33,7 @@ export class MagasinMemoire implements Magasin {
     return structuredClone(fiche) as Fiche<T>;
   }
   async supprimer(t: string, cle: string) { this.tiroirs.get(t)?.delete(cle); }
+  async cles(t: string, prefixe = '', max = Infinity) { return [...(this.tiroirs.get(t)?.keys() ?? [])].filter((c) => c.startsWith(prefixe)).sort().slice(0, max); }
 }
 
 export class MagasinDynamoDB implements Magasin {
@@ -68,6 +71,19 @@ export class MagasinDynamoDB implements Magasin {
     return { cle, valeur, version: version + 1 };
   }
   async supprimer(t: string, cle: string) { await this.client.send(new DeleteCommand({ TableName: this.table, Key: { PK: t, SK: cle } })); }
+  async cles(t: string, prefixe = '', max = Infinity) {
+    const tout: string[] = [];
+    let suite: Record<string, unknown> | undefined;
+    do {
+      const r = await this.client.send(new QueryCommand({
+        TableName: this.table, ConsistentRead: true, ExclusiveStartKey: suite, ProjectionExpression: 'SK', ...(Number.isFinite(max) ? { Limit: max - tout.length } : {}),
+        KeyConditionExpression: prefixe ? 'PK = :t AND begins_with(SK, :p)' : 'PK = :t', ExpressionAttributeValues: { ':t': t, ...(prefixe ? { ':p': prefixe } : {}) },
+      }));
+      tout.push(...(r.Items ?? []).map((e) => e.SK as string));
+      suite = r.LastEvaluatedKey;
+    } while (suite && tout.length < max);
+    return tout;
+  }
 }
 
 /** Le rayon d'un module dans le tiroir d'un candidat. C'est tout ce qu'un module reçoit : le reste n'existe pas pour lui. */
