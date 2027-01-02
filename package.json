@@ -12,6 +12,7 @@
     "dev": "wrangler pages dev public",
     "check": "npm run lint:html && npm test",
     "test": "node --test \"shared/test/*.test.mts\" \"api/test/*.test.mts\" \"admin/test/*.test.mjs\" \"coulisses/test/*.test.mjs\" \"tests/public/*.test.mjs\"",
+    "parcours": "node --test --test-concurrency=1 \"tests/parcours/*.test.mts\"",
     "test:integration": "node --test \"api/test-integration/*.integration.mts\"",
     "construire:api": "node scripts/construire-api.mjs",
     "construire:pdf": "node scripts/construire-pdf.mjs",
@@ -34,6 +35,7 @@
     "html-validate": "11.17.0",
     "lighthouse": "13.5.0",
     "pdfjs-dist": "6.4.299",
+    "playwright": "1.63.0",
     "posthog-js": "1.466.2",
     "wrangler": "4.152.0"
   },
