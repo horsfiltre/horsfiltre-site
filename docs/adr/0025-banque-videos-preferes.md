@@ -7,6 +7,7 @@ Date : 2 janvier 2027. Statut : Proposée. Complète les ADR-0022 à 0024.
 - **Aucun identifiant ne lui est envoyé.** Elle voit les mots cherchés et l'adresse du téléphone, y compris de celui qui reçoit : à écrire dans les pages légales.
 - **La clé se dépose dans Parameter Store** (`PARAM_BANQUE`), relue toutes les cinq minutes. Sans clé, l'onglet « Tendances » n'existe pas. Elle part au téléphone : ce n'est pas un secret.
 - Le serveur n'accepte d'un message que des adresses `https` de `klipy.com` : personne ne peut faire charger autre chose au téléphone de l'autre.
+- **Aucune mémoire de ses contenus pour l'instant.** Ses conditions (23 juin 2026) interdisent d'en faire une collection. La ligne « Vous les utilisez » est écrite mais éteinte des deux côtés (`BANQUE_RETENIR`, `RANG_PERSONNEL`), jusqu'à son accord écrit. La mention « Powered by KLIPY » est visible dans l'onglet.
 - Un extrait tourne sans bruit ; le son vient quand on le touche, un seul à la fois. On peut signaler un contenu.
 
 ## Les vidéos

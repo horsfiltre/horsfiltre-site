@@ -24,6 +24,8 @@ export type Message = {
 /** Ce qui part à l'écran : ce que l'autre garde pour lui ne se voit pas. */
 type Vu = Omit<Message, 'garde' | 'piece'> & { garde?: true; piece?: Omit<Piece, 'fichier'> | DeLaBanque };
 type Lu = Partial<Record<Qui, string>>;
+/** KLIPY interdit de se faire une collection de ses contenus : on ne retient rien tant qu'elle n'a pas dit oui par écrit. */
+const retenirLaBanque = () => process.env.BANQUE_RETENIR === 'oui';
 const GARDES = 400, SIGNES = 4000, ECRIT_MS = 7000;
 const FORMAT_ID = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[\w-]{8,40}$/;
 const EMOJI = /^(?=.{1,24}$)(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u20e3#*0-9]|[\u{e0020}-\u{e007f}])+$/u;
@@ -109,8 +111,7 @@ const sien = (qui: Qui) => {
       const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, qui, envoi, o.piece) } : {}) };
       try { await rayon.ecrire(`m-${id}`, m, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; return montrer((await rayon.lire<Message>(`m-${id}`))!.valeur); }
       await avancer(c);
-      if (m.piece?.nature === 'banque') await gardeDe(c, qui).retenir(m.piece).catch(() => {});
-      else if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
+      if (m.piece?.nature === 'banque') { if (retenirLaBanque()) await gardeDe(c, qui).retenir(m.piece).catch(() => {}); } else if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
       return montrer(m);
     },
     /** Une place dans l'entrée du coffre, pour un seul fichier. */

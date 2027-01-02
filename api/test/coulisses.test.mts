@@ -454,13 +454,15 @@ test('préférés : les fidèles restent, une rafale ne gagne pas, ce qui ne ser
   const r = classer(l, a(65), 8); assert.deepEqual([r.preferes.map((x) => x.n), r.autres.map((x) => x.n)], [['trois', 'fidele'].sort((x, y) => note(l.find((z) => z.n === y)!.usage, a(65)) - note(l.find((z) => z.n === x)!.usage, a(65))), ['neuf', 'une']]);
   assert.equal(classer(l, a(900), 8).preferes.length, 0, 'deux ans après, plus personne'); assert.equal(classer(l, a(65), 1).preferes.length, 1);
 });
-test('préférés : une seule mémoire pour toutes les discussions de l’équipe, et chacun la sienne', async () => {
+test('préférés : une seule mémoire pour toutes les discussions de l’équipe, et chacun la sienne', async (t) => {
   const coffre = new CoffreMemoire(), m = await monde({ coffre, banque: 'cle-de-la-banque' }), lina = await m.ouvrir(), nora = await m.ouvrir('Nora'), A = (x: string) => `/v1/admin/candidats/${x}/m/messages`; let k = 0;
-  const creer = async (t: string) => { const d = (await m.appel('POST', `${A(lina)}/depot`, { nature: 'sticker' }, admin)).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from(`\x89PNG\r\n\x1a\n${t}`, 'latin1')), type: '', analyse: 'attente' }); return (await m.appel('POST', A(lina), { envoi: `pref-${++k}00`, piece: { nature: 'sticker', depot: d.depot } }, admin)).json.piece.sticker; };
+  const creer = async (x: string) => { const d = (await m.appel('POST', `${A(lina)}/depot`, { nature: 'sticker' }, admin)).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from(`\x89PNG\r\n\x1a\n${x}`, 'latin1')), type: '', analyse: 'attente' }); return (await m.appel('POST', A(lina), { envoi: `pref-${++k}00`, piece: { nature: 'sticker', depot: d.depot } }, admin)).json.piece.sticker; };
   const envoyer = (x: string, piece: object) => m.appel('POST', A(x), { envoi: `pref-${++k}00`, piece }, admin), voir = async (x: string) => (await m.appel('GET', `${A(x)}/stickers`, undefined, admin)).json.stickers;
   const a = await creer('a'), b = await creer('b'), c = await creer('c'); for (let i = 0; i < 3; i++) { m.avancer(3_600_000); await envoyer(i % 2 ? nora : lina, { nature: 'sticker', sticker: a }); }
   for (const x of [lina, nora]) { const l = await voir(x); assert.deepEqual([l[0].id, l[0].prefere, l.slice(1).some((s: any) => s.prefere)], [a, true, false]); assert.deepEqual(new Set(l.slice(1).map((s: any) => s.id)), new Set([b, c])); }
   const gif = (n: number) => ({ nature: 'banque', genre: 'gifs', slug: `gif-${n}`, url: `https://static.klipy.com/${n}.webp`, vue: `https://static.klipy.com/${n}-p.webp` });
+  await envoyer(lina, gif(1)); assert.deepEqual((await m.appel('GET', `${A(nora)}/banque`, undefined, admin)).json.connus.gifs, [], 'sans accord de KLIPY, rien n’est retenu');
+  process.env.BANQUE_RETENIR = 'oui'; t.after(() => { delete process.env.BANQUE_RETENIR; });
   for (const n of [1, 2, 2]) { m.avancer(3_600_000); await envoyer(lina, gif(n)); }
   assert.deepEqual((await m.appel('GET', `${A(nora)}/banque`, undefined, admin)).json.connus, { stickers: [], gifs: [gif(2), gif(1)], clips: [] });
   for (let n = 10; n < 80; n++) { m.avancer(3_600_000); await envoyer(lina, gif(n)); }

@@ -5,6 +5,7 @@
 import { h } from './dom.js';
 
 const ADRESSE = 'https://api.klipy.com/api/v1', GENRES = { stickers: 'Stickers', gifs: 'GIF', clips: 'Avec le son' };
+const RANG_PERSONNEL = false;
 const TAILLES = ['xs', 'sm', 'md', 'hd'];
 /** Un résultat de chez eux, réduit à ce qui sert ici. Rien d'utilisable (une publicité, un format inconnu) : rien. */
 export function lireResultat(x, genre) {
@@ -26,7 +27,7 @@ export const signaler = (cle, x) => appeler(cle, `${x.genre}/report/${encodeURIC
 export function creerBanque({ cle, connus, choisir, figer }) {
   let genre = 'stickers', page = 0, suite = true, tour = 0, charge = false, attente;
   const q = h('input', { type: 'search', placeholder: 'Search KLIPY', 'aria-label': 'Chercher un sticker ou un GIF', autocomplete: 'off', maxlength: '60' });
-  const grille = h('div', { class: 'cv-sts cv-bk' }), dit = h('p', { class: 'cv-vide', role: 'status' }), siens = h('div', { class: 'cv-siens' }), defile = h('div', { class: 'cv-defile', tabindex: '-1' }, siens, grille, dit);
+  const grille = h('div', { class: 'cv-sts cv-bk' }), dit = h('p', { class: 'cv-vide', role: 'status' }), siens = h('div', { class: 'cv-siens' }), defile = h('div', { class: 'cv-defile', tabindex: '-1' }, siens, grille, dit), marque = h('p', { class: 'cv-par' }, 'Powered by ', h('a', { href: 'https://klipy.com', target: '_blank', rel: 'noopener noreferrer' }, 'KLIPY'));
   const choix = h('div', { class: 'cv-genres', role: 'group', 'aria-label': 'Ce que vous cherchez' }, Object.entries(GENRES).map(([k, n]) => h('button', { type: 'button', 'data-k': k, onclick: () => { if (genre !== k) { genre = k; repartir(); } } }, n)));
   async function charger() {
     if (charge || !suite) return; charge = true; const t = tour, mot = q.value.trim();
@@ -46,12 +47,13 @@ export function creerBanque({ cle, connus, choisir, figer }) {
   }
   function repartir() {
     clearTimeout(attente); tour++; page = 0; suite = true; charge = false; grille.replaceChildren(); dit.textContent = 'Ça arrive…'; defile.scrollTop = 0; grille.dataset.genre = genre;
-    const l = q.value.trim() ? [] : connus()[genre] ?? [], rang = h('div', { class: 'cv-sts cv-bk', 'data-genre': genre }, l.map((x) => carreau(x, '')));
+    // Leurs conditions interdisent de se faire une collection : la ligne attend leur accord écrit (ADR-0025).
+    const l = !RANG_PERSONNEL || q.value.trim() ? [] : connus()[genre] ?? [], rang = h('div', { class: 'cv-sts cv-bk', 'data-genre': genre }, l.map((x) => carreau(x, '')));
     siens.replaceChildren(...(l.length ? [h('p', { class: 'cv-t' }, 'Vous les utilisez'), rang, h('p', { class: 'cv-t' }, 'En ce moment')] : []));
     for (const b of choix.children) b.setAttribute('aria-pressed', String(b.dataset.k === genre)); charger();
   }
   q.addEventListener('input', () => { clearTimeout(attente); attente = setTimeout(repartir, 450); });
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); repartir(); } });
   defile.addEventListener('scroll', () => { if (defile.scrollHeight - defile.scrollTop - defile.clientHeight < 300) charger(); }, { passive: true });
-  return { contenu: [q, choix, defile], ouvrir() { q.value = ''; repartir(); } };
+  return { contenu: [q, choix, defile, marque], ouvrir() { q.value = ''; repartir(); } };
 }
