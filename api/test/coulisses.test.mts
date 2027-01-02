@@ -402,6 +402,34 @@ test('fichiers : un document attend l’antivirus, un danger est effacé, et sup
   assert.equal((await m.appel('PUT', `${u}/modifier`, { id: a.msg.id, texte: 'x' }, { cookie })).statut, 422);
   await m.appel('PUT', `${u}/supprimer`, { id: a.msg.id }, { cookie }); assert.equal(coffre.objets.size, 0); assert.equal((await m.appel('GET', `${A}/piece`, undefined, { admin: true, requete: { id: a.msg.id } })).statut, 404);
 });
+test('stickers : on crée, on retrouve, on reprend celui de l’autre, et chacun garde les siens', async () => {
+  const coffre = new CoffreMemoire(), m = await monde({ coffre }), id = await m.ouvrir(), cookie = await m.entrer(), nora = await m.ouvrir('Nora'), u = '/v1/coulisses/m/messages', A = (x = id) => `/v1/admin/candidats/${x}/m/messages`;
+  const lina = (methode: string, c: string, corps?: unknown) => m.appel(methode, u + c, corps, { cookie }), ilyas = (methode: string, c: string, corps?: unknown, x = id) => m.appel(methode, A(x) + c, corps, admin);
+  const deposer = async (qui: typeof lina, octets: string) => { const d = (await qui('POST', '/depot', { nature: 'sticker' })).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from(octets, 'latin1')), type: '', analyse: 'attente' }); return d.depot; };
+  const PNG = '\x89PNG\r\n\x1a\nimage de Lina', mes = async (qui: typeof lina) => (await qui('GET', '/stickers')).json.stickers;
+  // Créer et envoyer : il part, et il est déjà dans « Mes stickers ».
+  const a = (await lina('POST', '', { envoi: 'sticker-1', piece: { nature: 'sticker', depot: await deposer(lina, PNG), l: 300, h: 200 } })).json;
+  assert.equal(a.piece.nature, 'sticker'); assert.equal(a.piece.l, 300); assert.ok(!('fichier' in a.piece));
+  const [x, ...reste] = await mes(lina); assert.equal(x.id, a.piece.sticker); assert.match(x.url, /collection\//); assert.equal(reste.length, 0); assert.deepEqual(await mes(ilyas), [], 'l’autre ne voit pas ma collection');
+  // Le même, recréé : pas de double. Un JPEG n'est pas un sticker.
+  await lina('POST', '', { envoi: 'sticker-2', piece: { nature: 'sticker', depot: await deposer(lina, PNG) } }); assert.equal((await mes(lina)).length, 1);
+  assert.equal((await lina('POST', '', { envoi: 'sticker-3', piece: { nature: 'sticker', depot: await deposer(lina, '\xff\xd8\xff') } })).statut, 422);
+  // Ilyas reprend celui qu'il reçoit, et le retrouve chez une autre candidate. Le message supprimé ne le lui enlève pas.
+  assert.equal((await ilyas('PUT', '/stickers/garder', { id: a.id })).json.stickers.length, 1); await lina('PUT', '/supprimer', { id: a.id });
+  assert.equal((await ilyas('PUT', '/stickers/garder', { id: a.id })).statut, 404);
+  const chezNora = await ilyas('POST', '', { envoi: 'sticker-4', piece: { nature: 'sticker', sticker: x.id } }, nora); assert.equal(chezNora.statut, 200); assert.equal(chezNora.json.piece.sticker, x.id);
+  const n = coffre.objets.size; assert.equal((await ilyas('POST', '', { envoi: 'sticker-4', piece: { nature: 'sticker', sticker: x.id } }, nora)).json.id, chezNora.json.id); assert.equal(coffre.objets.size, n, 'un renvoi n’en fait pas deux');
+  // On ne se sert pas dans la collection de l'autre, et retirer ne touche que la sienne.
+  await lina('PUT', '/stickers/retirer', { sticker: x.id }); assert.deepEqual(await mes(lina), []); assert.equal((await mes(ilyas)).length, 1);
+  assert.equal((await lina('POST', '', { envoi: 'sticker-5', piece: { nature: 'sticker', sticker: x.id } })).statut, 409);
+  for (const faux of ['../voix/a', 42, null, '']) assert.equal((await lina('POST', '', { envoi: 'sticker-6', piece: { nature: 'sticker', sticker: faux } })).statut, 409, String(faux));
+  assert.ok([...coffre.objets.keys()].every((k) => !k.startsWith('depot/') && !k.startsWith(`collection/${id}/`)));
+  // Le dernier utilisé passe devant.
+  for (const [i, x] of [[7, PNG], [8, `${PNG} 2`]] as const) { m.avancer(1000); await lina('POST', '', { envoi: `sticker-${i}`, piece: { nature: 'sticker', depot: await deposer(lina, x) } }); }
+  const ordre = (await mes(lina)).map((s: any) => s.id); m.avancer(1000); await lina('POST', '', { envoi: 'sticker-9', piece: { nature: 'sticker', sticker: ordre[1] } });
+  assert.deepEqual((await mes(lina)).map((s: any) => s.id), [ordre[1], ordre[0]]);
+});
+
 test('fichiers : sans coffre, les mots passent toujours ; avec, aucun quota, mais on voit qui utilise quoi', async () => {
   const u = '/v1/coulisses/m/messages', s = await monde(); await s.ouvrir(); const c1 = await s.entrer();
   assert.equal((await s.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c1 })).statut, 503); assert.equal((await s.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie: c1 })).statut, 200);

@@ -3,23 +3,24 @@
 // Le téléphone envoie le fichier droit dans le coffre, jamais à travers notre API. Il arrive dans une entrée (`depot/`), où
 // personne ne peut le relire. On regarde alors ce qu'il est VRAIMENT (ses premiers octets, pas son nom), puis on le range sous
 // une autre clé : ce qui a été vérifié ne peut plus être remplacé. Un document attend en plus l'analyse antivirus.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, GetObjectTaggingCommand, type S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-export type Nature = 'voix' | 'photo' | 'document';
-export type Piece = { nature: Nature; fichier: string; type: string; octets: number; nom?: string; duree?: number; onde?: number[]; l?: number; h?: number; refuse?: true };
+export type Nature = 'voix' | 'photo' | 'document' | 'sticker';
+export type Piece = { nature: Nature; fichier: string; type: string; octets: number; nom?: string; duree?: number; onde?: number[]; l?: number; h?: number; refuse?: true; /** Pour un sticker : ce qu'il montre. Deux fois la même image, le même numéro. */ sticker?: string };
 export type Depot = { depot: string; url: string; champs: Record<string, string> };
 const Mo = 1024 * 1024;
 /**
  * Pas de quota (décision du 2 janvier 2027) : on regarde d'abord ce que les gens utilisent vraiment. Ce plafond n'en est pas un :
  * il dit seulement à Amazon où arrêter un envoi fou. Un vocal de dix heures passe dessous.
  */
-export const TAILLES: Record<Nature, number> = { voix: 200 * Mo, photo: 50 * Mo, document: 200 * Mo };
+export const TAILLES: Record<Nature, number> = { voix: 200 * Mo, photo: 50 * Mo, document: 200 * Mo, sticker: 5 * Mo };
 /** Le temps d'envoyer un gros fichier en 3G, et d'écouter un long vocal deux fois. */
 const ENVOI_S = 60 * 60, LECTURE_S = 60 * 60;
 export const FORMAT_DEPOT = /^[a-z0-9]{32}$/;
+export const numero = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 32);
 
 const debute = (o: Uint8Array, ...x: number[]) => x.every((v, i) => o[i] === v), mot = (o: Uint8Array, i: number, t: string) => [...t].every((c, k) => o[i + k] === c.charCodeAt(0));
 const BUREAU: Record<string, string> = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
@@ -27,6 +28,7 @@ const BUREAU: Record<string, string> = { docx: 'application/vnd.openxmlformats-o
 export function reconnaitre(nature: Nature, o: Uint8Array, nom = ''): string | undefined {
   const image = debute(o, 0xff, 0xd8, 0xff) ? 'image/jpeg' : debute(o, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) ? 'image/png' : mot(o, 0, 'RIFF') && mot(o, 8, 'WEBP') ? 'image/webp' : undefined;
   if (nature === 'photo') return image;
+  if (nature === 'sticker') return image === 'image/jpeg' ? undefined : image; // un JPEG n'a pas de transparence
   if (nature === 'voix') return mot(o, 4, 'ftyp') ? 'audio/mp4' : debute(o, 0x1a, 0x45, 0xdf, 0xa3) ? 'audio/webm' : mot(o, 0, 'OggS') ? 'audio/ogg' : undefined;
   if (mot(o, 0, '%PDF-')) return 'application/pdf';
   if (debute(o, 0x50, 0x4b, 0x03, 0x04)) return BUREAU[nom.toLowerCase().split('.').at(-1) ?? ''];
@@ -35,9 +37,9 @@ export function reconnaitre(nature: Nature, o: Uint8Array, nom = ''): string | u
 
 export interface Coffre {
   deposer(cle: string, max: number): Promise<{ url: string; champs: Record<string, string> }>;
-  /** Le poids et les premiers octets. Absent : rien n'est arrivé. */
-  regarder(cle: string): Promise<{ octets: number; debut: Uint8Array } | undefined>;
-  ranger(de: string, vers: string, type: string): Promise<void>;
+  /** Le poids, les premiers octets, et l'empreinte du contenu. Absent : rien n'est arrivé. */
+  regarder(cle: string): Promise<{ octets: number; debut: Uint8Array; empreinte: string } | undefined>;
+  copier(de: string, vers: string, type: string): Promise<void>;
   adresse(cle: string, type: string, telecharger?: string): Promise<string>;
   analyse(cle: string): Promise<'attente' | 'sain' | 'refuse'>;
   supprimer(cle: string): Promise<void>;
@@ -55,12 +57,11 @@ export class CoffreS3 implements Coffre {
   async regarder(cle: string) {
     try {
       const r = await this.s3.send(new GetObjectCommand({ Bucket: this.seau, Key: cle, Range: 'bytes=0-15' }));
-      return { octets: Number(r.ContentRange?.split('/')[1] ?? r.ContentLength ?? 0), debut: await r.Body!.transformToByteArray() };
+      return { octets: Number(r.ContentRange?.split('/')[1] ?? r.ContentLength ?? 0), debut: await r.Body!.transformToByteArray(), empreinte: numero(r.ETag ?? cle) };
     } catch (e) { if (['NoSuchKey', 'NotFound'].includes((e as Error)?.name)) return undefined; throw e; }
   }
-  async ranger(de: string, vers: string, type: string) {
+  async copier(de: string, vers: string, type: string) {
     await this.s3.send(new CopyObjectCommand({ Bucket: this.seau, CopySource: `${this.seau}/${de}`, Key: vers, ContentType: type, MetadataDirective: 'REPLACE', CacheControl: 'private, max-age=3600' }));
-    await this.supprimer(de);
   }
   adresse(cle: string, type: string, telecharger?: string) {
     return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.seau, Key: cle, ResponseContentType: type, ...(telecharger ? { ResponseContentDisposition: `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(telecharger).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}` } : {}) }), { expiresIn: LECTURE_S });
@@ -77,27 +78,36 @@ export class CoffreMemoire implements Coffre {
   private readonly base: string;
   constructor(base = 'https://coffre.exemple') { this.base = base; }
   async deposer(cle: string) { return { url: this.base, champs: { key: cle } }; }
-  async regarder(cle: string) { const o = this.objets.get(cle); return o && { octets: o.octets.length, debut: o.octets.slice(0, 16) }; }
-  async ranger(de: string, vers: string, type: string) { const o = this.objets.get(de)!; this.objets.set(vers, { ...o, type }); this.objets.delete(de); }
+  async regarder(cle: string) { const o = this.objets.get(cle); return o && { octets: o.octets.length, debut: o.octets.slice(0, 16), empreinte: numero(Buffer.from(o.octets).toString('latin1')) }; }
+  async copier(de: string, vers: string, type: string) { this.objets.set(vers, { ...this.objets.get(de)!, type }); }
   async adresse(cle: string, _type: string, telecharger?: string) { return `${this.base}/${cle}${telecharger ? '?telecharger' : ''}`; }
   async analyse(cle: string) { return this.objets.get(cle)?.analyse ?? 'attente'; }
   async supprimer(cle: string) { this.objets.delete(cle); }
 }
 
-/** Le coffre d'un seul candidat : aucune clé venue du navigateur ne peut en sortir. */
-export const coffreDe = (coffre: Coffre, candidatId: string) => {
+/**
+ * Le coffre d'un seul candidat : aucune clé venue du navigateur ne peut en sortir.
+ * `collection` : à qui sont les stickers gardés. Le candidat a les siens, l'accompagnant les siens, les mêmes chez tous ses candidats.
+ */
+export const coffreDe = (coffre: Coffre, candidatId: string, collection = candidatId) => {
+  const garde = (id: string) => `collection/${collection}/${id}`;
   const entree = (d: string) => `depot/${candidatId}/${d}`, place = (p: Pick<Piece, 'nature' | 'fichier'>) => `${p.nature}/${candidatId}/${p.fichier}`;
   return {
     async deposer(nature: Nature): Promise<Depot> { const depot = [...randomBytes(32)].map((x) => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join(''); return { depot, ...await coffre.deposer(entree(depot), TAILLES[nature]) }; },
     /** Vérifie et range. Recommencer après une coupure rend la même chose. */
-    async ranger(depot: string, nature: Nature, nom?: string): Promise<{ type: string; octets: number } | 'absent' | 'inconnu'> {
+    async ranger(depot: string, nature: Nature, nom?: string): Promise<{ type: string; octets: number; sticker?: string } | 'absent' | 'inconnu'> {
       const vers = place({ nature, fichier: depot }), arrive = await coffre.regarder(entree(depot)), deja = arrive ? undefined : await coffre.regarder(vers), vu = arrive ?? deja;
       if (!vu) return 'absent';
       const type = vu.octets <= TAILLES[nature] ? reconnaitre(nature, vu.debut, nom) : undefined;
       if (!type) { await coffre.supprimer(arrive ? entree(depot) : vers); return 'inconnu'; }
-      if (arrive) await coffre.ranger(entree(depot), vers, type);
-      return { type, octets: vu.octets };
+      if (arrive) { await coffre.copier(entree(depot), vers, type); await coffre.supprimer(entree(depot)); }
+      return { type, octets: vu.octets, ...(nature === 'sticker' ? { sticker: vu.empreinte } : {}) };
     },
+    // Un sticker gardé est une copie à soi : supprimer le message, ou la collection de l'autre, n'y change rien.
+    async garder(p: Piece) { if (!await coffre.regarder(place(p))) return false; await coffre.copier(place(p), garde(p.sticker!), p.type); return true; },
+    async reprendre(s: { id: string; type: string }, fichier: string) { if (!await coffre.regarder(garde(s.id))) return false; await coffre.copier(garde(s.id), place({ nature: 'sticker', fichier }), s.type); return true; },
+    adresseGarde: (s: { id: string; type: string }) => coffre.adresse(garde(s.id), s.type),
+    oublier: (id: string) => coffre.supprimer(garde(id)),
     adresse: (p: Piece) => coffre.adresse(place(p), p.type, p.nature === 'document' && p.type !== 'application/pdf' ? p.nom ?? 'document' : undefined),
     analyse: (p: Piece) => (p.nature === 'document' ? coffre.analyse(place(p)) : Promise.resolve('sain' as const)),
     supprimer: (p: Piece) => coffre.supprimer(place(p)),

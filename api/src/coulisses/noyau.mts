@@ -119,7 +119,7 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
   get fichiers() {
     if (!d.coffre) throw new RefusModule(503, 'coffre_absent', 'Les fichiers se reposent un instant. Vos mots, eux, passent.');
     const qui = equipe ? 'equipe' : 'candidat';
-    return { ...coffreDe(d.coffre, candidat.id), async surveiller() {
+    return { ...coffreDe(d.coffre, candidat.id, equipe ? `equipe-${candidat.accompagnantId}` : candidat.id), async surveiller() {
       if (await c.deps.stockage.prendreQuota(`coulisses-fichier:${qui}:${candidat.id}`, dateParis(c.maintenant), FICHIERS_D_UN_ROBOT)) return;
       c.deps.journal?.({ niveau: 'erreur', evenement: 'envois_anormaux', qui, cible: candidat.id });
       throw new RefusModule(429, 'envois_anormaux', 'Les envois sont en pause par sécurité. Écrivez-nous, on regarde tout de suite.');
@@ -142,7 +142,7 @@ export const nouvelles = async (c: Contexte, d: DependancesCoulisses, candidat: 
   }))).flat();
 
 /** Ces écritures-là ne changent rien pour l'autre : une page qui se fait, une lecture, un morceau de fichier. */
-const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression|depot)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard)$)/;
+const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression|depot)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard|stickers\/(garder|retirer))$)/;
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;

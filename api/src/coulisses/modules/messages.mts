@@ -6,7 +6,8 @@
 import { ErreurVersion } from '../magasin.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
 import type { Nature, Piece } from '../coffre.mts';
-import { FORMAT_DEPOT } from '../coffre.mts';
+import { FORMAT_DEPOT, numero } from '../coffre.mts';
+import { gardeDe } from './stickers.mts';
 import { introuvable, ligne, objet, refuser, texteLong } from './outils.mts';
 
 type Qui = 'candidat' | 'equipe';
@@ -36,17 +37,21 @@ async function changer<T>({ rayon }: ContexteModule, cle: string, faire: (avant:
     try { return (await rayon.ecrire<T>(cle, apres, f?.version ?? 0)).valeur; } catch (e) { if (!(e instanceof ErreurVersion) || essai === 6) throw e; }
   }
 }
-const NATURES: readonly Nature[] = ['voix', 'photo', 'document'];
+const NATURES: readonly Nature[] = ['voix', 'photo', 'document', 'sticker'];
 const nature = (v: unknown): Nature => NATURES.find((n) => n === v) ?? refuser('Ce fichier n’est pas pris en charge.');
 const entier = (v: unknown, max: number) => (typeof v === 'number' && v > 0 && v <= max ? Math.round(v) : undefined);
 /** Ce que le téléphone dit du fichier sert à l'affichage, jamais à la sécurité : le type et le poids, c'est nous qui les lisons. */
-async function prendre({ fichiers }: ContexteModule, v: unknown): Promise<Piece> {
-  const o = objet(v), n = nature(o.nature), depot = typeof o.depot === 'string' && FORMAT_DEPOT.test(o.depot) ? o.depot : refuser('L’envoi est à refaire.'), nom = n === 'document' ? ligne(o.nom, 120) ?? 'Document' : undefined;
+async function prendre(c: ContexteModule, qui: Qui, envoi: string, v: unknown): Promise<Piece> {
+  const { fichiers } = c, o = objet(v), n = nature(o.nature);
+  if (n === 'sticker' && o.sticker !== undefined) return gardeDe(c, qui).envoyer(o.sticker, numero(`${qui}:${envoi}`)); // déjà dans sa collection : rien à envoyer
+  const depot = typeof o.depot === 'string' && FORMAT_DEPOT.test(o.depot) ? o.depot : refuser('L’envoi est à refaire.'), nom = n === 'document' ? ligne(o.nom, 120) ?? 'Document' : undefined;
   const r = await fichiers.ranger(depot, n, nom);
   if (r === 'absent') return refuser('Le fichier n’est pas arrivé. Renvoyez-le.', 409, 'fichier_absent');
   if (r === 'inconnu') return refuser(n === 'document' ? 'Ce fichier ne passe pas. Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.' : 'Ce fichier ne passe pas.', 422, 'fichier_refuse');
-  const duree = n === 'voix' ? entier(o.duree, 86_400) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, l = n === 'photo' ? entier(o.l, 9000) : undefined, h = n === 'photo' ? entier(o.h, 9000) : undefined;
-  return { nature: n, fichier: depot, ...r, ...(nom ? { nom } : {}), ...(duree ? { duree } : {}), ...(onde?.length ? { onde } : {}), ...(l && h ? { l, h } : {}) };
+  const duree = n === 'voix' ? entier(o.duree, 86_400) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, image = n === 'photo' || n === 'sticker', l = image ? entier(o.l, 9000) : undefined, h = image ? entier(o.h, 9000) : undefined;
+  const p: Piece = { nature: n, fichier: depot, ...r, ...(nom ? { nom } : {}), ...(duree ? { duree } : {}), ...(onde?.length ? { onde } : {}), ...(l && h ? { l, h } : {}) };
+  if (n === 'sticker') await gardeDe(c, qui).garder(p); // ce qu'on crée, on le retrouve
+  return p;
 }
 /** Ce que ce candidat a utilisé dans le mois, et ce que l'équipe lui a envoyé. Supprimer un message ne l'enlève pas : le service a été rendu. */
 export type Usage = { fichiers: number; octets: number; voix: number };
@@ -92,7 +97,7 @@ const sien = (qui: Qui) => {
       // Déjà arrivé : on rend ce qui est rangé. Coupé entre la trace et le message : on finit le travail.
       const id = `${le}-${envoi}`, deja = await rayon.lire<Message>(`m-${id}`);
       if (deja) return montrer(deja.valeur);
-      const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, o.piece) } : {}) };
+      const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, qui, envoi, o.piece) } : {}) };
       try { await rayon.ecrire(`m-${id}`, m, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; return montrer((await rayon.lire<Message>(`m-${id}`))!.valeur); }
       await avancer(c);
       if (m.piece) await noter(c, qui, m.piece).catch(() => {}); // un compteur ne fait jamais échouer un envoi
@@ -110,6 +115,14 @@ const sien = (qui: Qui) => {
       await c.fichiers.supprimer(p); await changer<Message>(c, `m-${id}`, (m) => m?.piece && { ...m, piece: { ...m.piece, refuse: true } }); await avancer(c);
       return { etat: 'refuse' };
     },
+    // « Mes stickers » : chacun les siens. L'autre ne voit que ceux qu'on lui envoie.
+    'GET /stickers': async (c: ContexteModule) => ({ stickers: await gardeDe(c, qui).lister() }),
+    'PUT /stickers/garder': async (c: ContexteModule) => {
+      const id = objet(c.corps()).id, m = typeof id === 'string' && FORMAT_ID.test(id) ? (await c.rayon.lire<Message>(`m-${id}`))?.valeur : undefined;
+      if (m?.piece?.nature !== 'sticker' || !await gardeDe(c, qui).garder(m.piece)) return introuvable('Ce sticker n’existe plus.');
+      return { stickers: await gardeDe(c, qui).lister() };
+    },
+    'PUT /stickers/retirer': async (c: ContexteModule) => { await gardeDe(c, qui).retirer(objet(c.corps()).sticker); return { stickers: await gardeDe(c, qui).lister() }; },
     'PUT /modifier': (c: ContexteModule) => sur(c, true, (m, o) => (m.piece ? refuser('Seul un texte se modifie.') : { ...m, texte: texteLong(o.texte, SIGNES) || refuser('Votre message est vide.'), modifie: c.maintenant.toISOString() })),
     'PUT /supprimer': async (c: ContexteModule) => {
       let piece: Piece | undefined;
@@ -132,7 +145,7 @@ export const messages: ModuleServeur = {
   id: 'messages', etat: 'ouvert', routes: sien('candidat'), equipe: sien('equipe'),
   nouvelles: async (c) => {
     const { nouveaux, messages: l } = await sien('candidat')['GET '](c), dernier = l.filter((m) => m.de === 'equipe' && !m.supprime).at(-1);
-    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
+    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document', sticker: 'Un sticker' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
   },
   aFaire: async (c) => {
     const { nouveaux, messages: l } = await sien('equipe')['GET '](c), premier = l.filter((m) => m.de === 'candidat' && !m.supprime).at(-nouveaux);

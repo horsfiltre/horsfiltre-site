@@ -27,5 +27,6 @@ Chaque choix structurant fait l'objet d'un ADR : contexte, options comparées, d
 | 0021 | Les alertes | 1er janvier 2027 | Proposée |
 | 0022 | La messagerie, d’abord les mots | 1er janvier 2027 | Proposée |
 | 0023 | Le coffre des vocaux, des photos et des documents | 2 janvier 2027 | Proposée |
+| 0024 | Les stickers, et le fond qui s’enlève dans le téléphone | 2 janvier 2027 | Proposée |
 
 Le numéro 0007 de la page d'accueil n'est pas chronologique : il évite de renuméroter les ADR 0004 à 0006, déjà cités par le prompt maître.
