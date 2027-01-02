@@ -11,6 +11,7 @@ import { Candidats, Defis, Sessions, cookieEfface, cookieSession, lireCookie, ty
 import { ErreurVersion, rayon, rayonCommun, type Magasin, type Rayon } from './magasin.mts';
 import type { Fabrication, Fabrique } from './fabrique.mts';
 import type { Portier } from './portier.mts';
+import { coffreDe, type Coffre, type CoffreCandidat } from './coffre.mts';
 import { agendaDe, type Agenda } from './agenda.mts';
 import { abonner, apresGeste, etatAlertes, retirer, type Alertes } from './alertes.mts';
 import { MODULES } from './modules/index.mts';
@@ -27,6 +28,8 @@ export type ContexteModule = {
   fabriquer: (code: string) => Promise<Fabrication>;
   /** Les heures ouvertes de l'équipe : les voir, en prendre, en rendre. */
   agenda: Agenda;
+  /** Les fichiers de ce candidat. `compter` : un envoi de plus aujourd'hui, refusé au-delà du raisonnable. */
+  fichiers: CoffreCandidat & { compter: () => Promise<void> };
   requete: Record<string, string | undefined>; corps: () => unknown;
 };
 export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
@@ -65,12 +68,15 @@ export type DependancesCoulisses = {
   modules?: readonly ModuleServeur[];
   /** Le moteur de CV. Absent : on le dit, et le reste fonctionne. */
   fabrique?: Fabrique;
+  /** Les vocaux, photos et documents. Absent : on le dit, et les mots passent toujours. */
+  coffre?: Coffre;
   /** Absentes : rien n'est envoyé, tout reste visible à l'écran. */
   alertes?: Alertes;
 };
 
 /** Un CV se refait beaucoup, un robot bien plus. L'équipe, elle, voit la page se refaire pendant qu'elle tape. */
 const FABRICATIONS_PAR_JOUR = { candidat: 80, equipe: 600 };
+const FICHIERS_PAR_JOUR = { candidat: 80, equipe: 200 };
 const MAX_CODES_PAR_ADRESSE = 8, MAX_ESSAIS_PAR_CONNEXION = 60;
 const REFUS_CODE = () => probleme(422, 'code_refuse', 'Ce code ne convient pas. Vérifiez-le, ou demandez-en un nouveau.');
 const SORTIE = () => probleme(401, 'non_connecte', 'Votre session est terminée. Reconnectez-vous.');
@@ -109,6 +115,11 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
     return r;
   },
   agenda: agendaDe(c, candidat),
+  get fichiers() {
+    if (!d.coffre) throw new RefusModule(503, 'coffre_absent', 'Les fichiers se reposent un instant. Vos mots, eux, passent.');
+    const qui = equipe ? 'equipe' : 'candidat';
+    return { ...coffreDe(d.coffre, candidat.id), async compter() { if (!(await c.deps.stockage.prendreQuota(`coulisses-fichier:${qui}:${candidat.id}`, dateParis(c.maintenant), FICHIERS_PAR_JOUR[qui]))) throw new RefusModule(429, 'trop_de_fichiers', 'Beaucoup de fichiers aujourd’hui. Vous pourrez en envoyer d’autres demain.'); } };
+  },
   requete: c.req.requete, corps: () => corps,
 });
 const lectureSeule = (r: Rayon, module: string): Rayon => { const non = () => { throw new Error(`ecriture_interdite:${module}`); }; return { ...r, ecrire: non, supprimer: non }; };
@@ -126,7 +137,7 @@ export const nouvelles = async (c: Contexte, d: DependancesCoulisses, candidat: 
   }))).flat();
 
 /** Ces écritures-là ne changent rien pour l'autre : une page qui se fait, une lecture, un morceau de fichier. */
-const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard)$)/;
+const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression|depot)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard)$)/;
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;

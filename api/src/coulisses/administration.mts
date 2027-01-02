@@ -58,7 +58,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     if (!f) return introuvable();
     const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`, true);
     // Une page refaite pendant la frappe n'est pas une action : rien n'est encore envoyé.
-    if (methode !== 'GET' && !/^\/(fabriquer|lire|vu|impression\/morceau)$/.test(chemin) && !(methode === 'POST' && chemin === '/impression') && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
+    if (methode !== 'GET' && !/^\/(fabriquer|lire|vu|ecrit|lu|depot|impression\/morceau)$/.test(chemin) && !(methode === 'POST' && chemin === '/impression') && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
     return r;
   })),
   route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {

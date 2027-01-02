@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { StockageMemoire, empreinteEmail, identifiantCreneau, nouvelIdentifiant } from '../../shared/src/index.mts';
 import { creerGestionnaire } from '../src/http.mts';
 import { MagasinMemoire, ErreurVersion, rayon } from '../src/coulisses/magasin.mts';
+import { CoffreMemoire } from '../src/coulisses/coffre.mts';
 import { MODULES } from '../src/coulisses/modules/index.mts';
 import type { ModuleServeur } from '../src/coulisses/noyau.mts';
 import { fabriqueLambda, type Fabrique } from '../src/coulisses/fabrique.mts';
 import type { Portier } from '../src/coulisses/portier.mts';
 
 const COULISSES = 'https://coulisses.horsfiltre.fr', ADMIN = 'https://admin.horsfiltre.fr';
-async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme?: boolean; courriel?: boolean; fabrique?: Fabrique } = {}) {
+async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme?: boolean; courriel?: boolean; coffre?: CoffreMemoire; fabrique?: Fabrique } = {}) {
   const stockage = new StockageMemoire(), magasin = new MagasinMemoire(), envoyes: string[] = [], codes: string[] = [], journal: Record<string, unknown>[] = [];
   let maintenant = new Date('2027-01-12T10:00:00Z');
   const portier: Portier = {
@@ -27,7 +28,7 @@ async function monde(o: { modules?: ModuleServeur[]; essayeurs?: string[]; ferme
   const g = creerGestionnaire({
     stockage, maintenant: () => maintenant, secretJeton: 'secret-de-test-assez-long-pour-aller', verifierTurnstile: async () => 'valide' as never, prenomDe: async () => 'Ilyas',
     originesAutorisees: ['https://horsfiltre.fr'], originesAdministration: [ADMIN], originesCoulisses: [COULISSES], journal: (e) => journal.push(e),
-    ...(o.ferme ? {} : { coulisses: { magasin, portier, urlCoulisses: COULISSES, inviter: async (c) => { if (o.courriel === false) return false; envoyes.push(c.email); return true; }, ...(o.modules ? { modules: o.modules } : {}), ...(o.fabrique ? { fabrique: o.fabrique } : {}), ...(o.essayeurs ? { essayeurs: o.essayeurs } : {}) } }),
+    ...(o.ferme ? {} : { coulisses: { magasin, portier, urlCoulisses: COULISSES, inviter: async (c) => { if (o.courriel === false) return false; envoyes.push(c.email); return true; }, ...(o.modules ? { modules: o.modules } : {}), ...(o.fabrique ? { fabrique: o.fabrique } : {}), ...(o.coffre ? { coffre: o.coffre } : {}), ...(o.essayeurs ? { essayeurs: o.essayeurs } : {}) } }),
   });
   const appel = async (methode: string, chemin: string, corps?: unknown, x: { cookie?: string; origine?: string; admin?: boolean; ip?: string; requete?: Record<string, string> } = {}) => {
     const r = await g({ methode, chemin, requete: x.requete ?? {}, entetes: { origin: x.origine ?? (x.admin ? ADMIN : COULISSES), 'content-type': 'application/json' }, corps: corps === undefined ? null : JSON.stringify(corps), cookies: x.cookie ? [x.cookie] : [], ip: x.ip ?? '203.0.113.5', idRequete: 'r', ...(x.admin ? { identite: { sub: 'a', groupes: ['administrateurs'] } } : {}) });
@@ -373,6 +374,38 @@ test('messages : coupé entre la trace et le message, le renvoi finit le travail
   assert.equal((await m.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie })).statut, 503); m.avancer(5000);
   assert.equal((await m.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie })).statut, 200);
   assert.equal((await m.appel('GET', u, undefined, { cookie })).json.messages.length, 1); assert.ok(id);
+});
+
+test('fichiers : le vrai type est lu dans les octets, et un faux ne reste nulle part', async () => {
+  const coffre = new CoffreMemoire(), m = await monde({ coffre }), id = await m.ouvrir(), cookie = await m.entrer(), autre = await m.ouvrir('Nora'), A = (x: string) => `/v1/admin/candidats/${x}/m/messages`, u = '/v1/coulisses/m/messages';
+  const o = (t: string, n = 40) => ({ octets: new Uint8Array(Buffer.from(t.padEnd(n, 'x'), 'latin1')), type: '', analyse: 'attente' as const });
+  const moi = (methode: string, c: string, corps?: unknown, requete?: Record<string, string>) => m.appel(methode, u + c, corps, { cookie, ...(requete ? { requete } : {}) });
+  const envoyer = async (nature: string, octets: string, envoi: string, plus: object = {}) => { const d = (await moi('POST', '/depot', { nature })).json; if (octets) coffre.objets.set(d.champs.key, o(octets)); return { d, r: await moi('POST', '', { envoi, piece: { nature, depot: d.depot, ...plus } }) }; };
+  const v = await envoyer('voix', '\0\0\0\x1cftypM4A ', 'abcdefgh1', { duree: 14.4, onde: [500, -3, 'x', 50] });
+  assert.equal(v.r.statut, 200); assert.deepEqual(v.r.json.piece, { nature: 'voix', type: 'audio/mp4', octets: 40, duree: 14, onde: [100, 4, 4, 50] }); assert.ok(!v.r.corps.includes(v.d.depot), 'la clé du coffre ne sort pas');
+  assert.deepEqual([...coffre.objets.keys()], [`voix/${id}/${v.d.depot}`], 'rangé, et l’entrée est vide');
+  assert.equal((await moi('POST', '', { envoi: 'abcdefgh1', piece: { nature: 'voix', depot: v.d.depot } })).json.id, v.r.json.id, 'un renvoi n’en fait pas deux');
+  for (const [nature, octets, plus] of [['document', '<html>', { nom: 'cv.pdf' }], ['document', 'PK\x03\x04', { nom: 'cv.exe' }], ['photo', '<svg>', {}], ['photo', '%PDF-', {}], ['voix', '%PDF-', {}], ['document', 'MZ', { nom: 'a.docx' }]] as const) { const r = await envoyer(nature, octets, `refus-${nature}-${octets.length}${Object.keys(plus).length}`, plus); assert.equal(r.r.statut, 422, octets); }
+  assert.equal((await envoyer('photo', '', 'abcdefgh3')).r.statut, 409); assert.equal(coffre.objets.size, 1);
+  assert.equal((await moi('POST', '/depot', { nature: 'video' })).statut, 422);
+  // Un autre candidat ne prend pas ce dépôt, même en connaissant son numéro.
+  const d = (await moi('POST', '/depot', { nature: 'photo' })).json; coffre.objets.set(d.champs.key, o('\xff\xd8\xff'));
+  assert.equal((await m.appel('POST', A(autre), { envoi: 'abcdefgh4', piece: { nature: 'photo', depot: d.depot } }, admin)).statut, 409);
+});
+test('fichiers : un document attend l’antivirus, un danger est effacé, et supprimer un message supprime son fichier', async () => {
+  const coffre = new CoffreMemoire(), m = await monde({ coffre }), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m/messages`, u = '/v1/coulisses/m/messages';
+  const doc = async (envoi: string) => { const d = (await m.appel('POST', `${u}/depot`, { nature: 'document' }, { cookie })).json; coffre.objets.set(d.champs.key, { octets: new Uint8Array(Buffer.from('%PDF-1.7 ......')), type: '', analyse: 'attente' }); return { cle: `document/${id}/${d.depot}`, msg: (await m.appel('POST', u, { envoi, piece: { nature: 'document', depot: d.depot, nom: 'CV\nLina.pdf' } }, { cookie })).json }; };
+  const lire = async (x: string) => (await m.appel('GET', `${A}/piece`, undefined, { admin: true, requete: { id: x } })).json;
+  const a = await doc('abcdefgh1'); assert.equal(a.msg.piece.nom, 'CV Lina.pdf');
+  assert.deepEqual(await lire(a.msg.id), { etat: 'attente' }); coffre.objets.get(a.cle)!.analyse = 'sain'; assert.equal((await lire(a.msg.id)).etat, 'pret');
+  const b = await doc('abcdefgh2'); coffre.objets.get(b.cle)!.analyse = 'refuse'; assert.deepEqual(await lire(b.msg.id), { etat: 'refuse' }); assert.ok(!coffre.objets.has(b.cle)); assert.deepEqual(await lire(b.msg.id), { etat: 'refuse' });
+  assert.equal((await m.appel('PUT', `${u}/modifier`, { id: a.msg.id, texte: 'x' }, { cookie })).statut, 422);
+  await m.appel('PUT', `${u}/supprimer`, { id: a.msg.id }, { cookie }); assert.equal(coffre.objets.size, 0); assert.equal((await m.appel('GET', `${A}/piece`, undefined, { admin: true, requete: { id: a.msg.id } })).statut, 404);
+});
+test('fichiers : sans coffre, les mots passent toujours ; et il y a une limite par jour', async () => {
+  const u = '/v1/coulisses/m/messages', s = await monde(); await s.ouvrir(); const c1 = await s.entrer();
+  assert.equal((await s.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c1 })).statut, 503); assert.equal((await s.appel('POST', u, { texte: 'Bonjour', envoi: 'abcdefgh1' }, { cookie: c1 })).statut, 200);
+  const m = await monde({ coffre: new CoffreMemoire() }); await m.ouvrir(); const c2 = await m.entrer(); let r; for (let i = 0; i < 81; i++) r = await m.appel('POST', `${u}/depot`, { nature: 'photo' }, { cookie: c2 }); assert.equal(r!.statut, 429);
 });
 
 test('administration : chaque module dit ce qui attend l’équipe, et un module en panne se tait sans bloquer la liste', async () => {

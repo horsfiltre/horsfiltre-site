@@ -22,6 +22,8 @@ import { creerVerificateurTurnstile } from './turnstile.mts';
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { MagasinDynamoDB } from './coulisses/magasin.mts';
 import { LambdaClient } from '@aws-sdk/client-lambda';
+import { S3Client } from '@aws-sdk/client-s3';
+import { CoffreS3 } from './coulisses/coffre.mts';
 import { fabriqueLambda } from './coulisses/fabrique.mts';
 import { creerInvitation } from './coulisses/invitation.mts';
 import { portierCognito } from './coulisses/portier.mts';
@@ -93,7 +95,7 @@ export type Configuration = {
   coulisses?: ConfigurationCoulisses | undefined;
 };
 
-export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[]; moteur?: string };
+export type ConfigurationCoulisses = { pool: string; client: string; url: string; essayeurs: string[]; moteur?: string; coffre?: string };
 
 /** Tout ou rien, comme pour les e-mails. */
 export function lireConfigurationCoulisses(env: Record<string, string | undefined>): ConfigurationCoulisses | undefined {
@@ -102,7 +104,7 @@ export function lireConfigurationCoulisses(env: Record<string, string | undefine
   if (presentes.length < noms.length) throw new Error(`Configuration des Coulisses incomplète, variable(s) manquante(s) : ${noms.filter((n) => !env[n]?.trim()).join(', ')}`);
   const url = env.COULISSES_URL!.trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error('COULISSES_URL doit être une adresse https sans chemin');
-  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS), ...(env.COULISSES_MOTEUR?.trim() ? { moteur: env.COULISSES_MOTEUR.trim() } : {}) };
+  return { pool: env.COULISSES_POOL!.trim(), client: env.COULISSES_CLIENT!.trim(), url, essayeurs: liste(env.COULISSES_ESSAYEURS), ...(env.COULISSES_MOTEUR?.trim() ? { moteur: env.COULISSES_MOTEUR.trim() } : {}), ...(env.COULISSES_COFFRE?.trim() ? { coffre: env.COULISSES_COFFRE.trim() } : {}) };
 }
 
 export type ConfigurationCourriel = { expediteur: string; ensemble: string; copieInterne: string; urlSite: string };
@@ -215,6 +217,7 @@ export async function creerDependances(config: Configuration, injections: Inject
     urlCoulisses: config.coulisses.url, essayeurs: config.coulisses.essayeurs,
     inviter: creerInvitation({ envoyer, journal, url: config.coulisses.url, prenomDe }),
     alertes: { pousser: creerPoussee(vapid, injections.fetchImpl, journal), clePublique: vapid.publique, envoyer, equipe: config.courriel!.copieInterne, urlAdministration: config.originesAdministration[0]! },
+    ...(config.coulisses.coffre ? { coffre: new CoffreS3(new S3Client({}), config.coulisses.coffre) } : {}),
     // Un seul essai, et une attente bornée : mieux vaut dire « réessayez » que laisser quelqu'un devant un rideau fermé.
     ...(config.coulisses.moteur ? { fabrique: fabriqueLambda(new LambdaClient({ maxAttempts: 2 }), config.coulisses.moteur) } : {}),
   };

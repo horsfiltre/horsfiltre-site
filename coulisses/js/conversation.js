@@ -2,6 +2,8 @@
 // l'un voit, l'autre le voit. Il ne connaît ni l'adresse du serveur ni la page : on lui donne `api`, `dire` et une mémoire.
 //
 // Un message écrit ne se perd jamais : il attend dans la mémoire du téléphone, et part dès que le réseau revient, une seule fois.
+// Une lecture ne se coupe jamais toute seule : un vocal, une photo ou un document garde le même élément du début à la fin, quoi
+// que l'autre écrive pendant ce temps (`objets`). Un fichier pas encore parti attend, lui, tant que la page reste ouverte.
 import { h } from './dom.js';
 
 const RELIRE_MS = 3000, RELIRE_CALME_MS = 12_000, CALME_APRES_MS = 120_000, ECRIT_TOUS_LES_MS = 4000, RECENTS = 24;
@@ -55,8 +57,18 @@ export const morceaux = (texte) => texte.split(/(https:\/\/[^\s<>"]+)/).filter(B
 /** Le serveur et ce qui n'est pas encore parti, dans l'ordre où on les a écrits. */
 export const ranger = (recus, attente, moi) => {
   const arrives = new Set(recus.filter((m) => m.de === moi).map((m) => m.id.slice(25)));
-  return [...recus, ...attente.filter((a) => !arrives.has(a.envoi)).map((a) => ({ id: `attente-${a.envoi}`, de: moi, texte: a.texte, le: a.le, attend: true, ...(a.cite ? { cite: a.cite } : {}) }))];
+  return [...recus, ...attente.filter((a) => !arrives.has(a.envoi)).map((a) => ({ id: `attente-${a.envoi}`, de: moi, texte: a.texte, le: a.le, attend: true, ...(a.piece ? { piece: a.piece } : {}), ...(a.cite ? { cite: a.cite } : {}) }))];
 };
+export const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const poids = (o) => (o >= 1e6 ? `${(o / 1e6).toFixed(1).replace('.', ',')}\u00a0Mo` : `${Math.max(1, Math.round(o / 1e3))}\u00a0Ko`);
+/** Ce qu'on dit d'un message quand on ne montre pas tout. */
+export const enBref = (m) => (!m || m.supprime ? 'Message supprimé' : m.piece ? { voix: `Vocal, ${minutes(m.piece.duree ?? 0)}`, photo: 'Photo', document: m.piece.nom }[m.piece.nature] : m.texte);
+/** Une onde de `n` barres, quelle que soit la longueur du vocal. */
+export function onde(mesures, n = 40) {
+  if (!mesures.length) return Array(n).fill(8);
+  const haut = Math.max(...mesures, .02);
+  return Array.from({ length: n }, (_, i) => { const a = Math.floor(i * mesures.length / n), b = Math.max(a + 1, Math.floor((i + 1) * mesures.length / n)); return Math.round(8 + 92 * Math.min(1, Math.max(...mesures.slice(a, b)) / haut) ** .7); });
+}
 const TZ = 'Europe/Paris', cleJour = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }), enJour = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }), enHeure = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
 export const heureDe = (iso) => { const p = Object.fromEntries(enHeure.formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${Number(p.hour)}\u00a0h${p.minute === '00' ? '' : `\u00a0${p.minute}`}`; };
 export function jourDe(iso, maintenant = new Date()) {
@@ -68,7 +80,7 @@ export function jourDe(iso, maintenant = new Date()) {
 // ------------------------------------------------------------------------------------------ l'écran
 
 const SVG = 'http://www.w3.org/2000/svg';
-const TRAITS = { envoi: 'M12 20V5M5.5 11 12 4.5 18.5 11', sourire: 'M12 3a9 9 0 1 0 .01 0M8 14.5q4 4.5 8 0M9 9.5v.01M15 9.5v.01', loupe: 'M10.5 4a6.5 6.5 0 1 0 .01 0M15.5 15.5l5 5', non: 'M6 6l12 12M18 6 6 18', photo: 'M7 5h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4zM12 9a3.5 3.5 0 1 0 .01 0' };
+const TRAITS = { envoi: 'M12 20V5M5.5 11 12 4.5 18.5 11', sourire: 'M12 3a9 9 0 1 0 .01 0M8 14.5q4 4.5 8 0M9 9.5v.01M15 9.5v.01', loupe: 'M10.5 4a6.5 6.5 0 1 0 .01 0M15.5 15.5l5 5', non: 'M6 6l12 12M18 6 6 18', micro: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', plus: 'M12 5v14M5 12h14', jeter: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', jouer: 'M8 5.5v13l10.5-6.5z', pause: 'M8.5 6v12M15.5 6v12', fichier: 'M14 3H8a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8zM14 3v5h5', photo: 'M7 5h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4zM12 9a3.5 3.5 0 1 0 .01 0' };
 function trait(nom) {
   const s = document.createElementNS(SVG, 'svg'), p = document.createElementNS(SVG, 'path');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', TRAITS[nom]); s.append(p);
@@ -90,6 +102,7 @@ const peint = (() => {
  */
 export function creerConversation({ moi, autre, sous = '', api, dire, memoire, depart, plein = false, clair = false, lus = () => {} }) {
   let recus = depart?.messages ?? [], repere = depart?.repere ?? -1, vu = depart?.vu ?? null, ecrit = false;
+  const blobs = new Map(), objets = new Map(); // par numéro d'envoi : le même avant et après l'arrivée
   let attente = memoire.lire('attente') ?? [], recents = memoire.lire('recents') ?? [], refus = null;
   let cite = null, edite = null, pourQui = null, cherche = '', vivant = true, minuteur, geste = Date.now(), dernierEcrit = 0, panneau = false, part = false, coupe = false;
   const connus = new Set(recus.map((m) => m.id)), lignes = new Map();
@@ -100,42 +113,44 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   const loupe = h('button', { type: 'button', 'aria-label': 'Chercher dans la conversation', 'aria-expanded': 'false' }, trait('loupe'));
   const tete = h('header', { class: 'cv-tete' }, h('div', {}, h('button', { type: 'button', class: 'cv-rond', 'aria-label': 'Changer l’ambiance', onclick: () => ambiances() }, graphemes(autre || '·')[0].toLocaleUpperCase('fr')), h('div', { class: 'cv-nom' }, h(plein ? 'h1' : 'h3', { tabindex: '-1' }, autre), etat), loupe), champCherche);
   const texte = h('textarea', { rows: '1', placeholder: `Écrire à ${autre}`, 'aria-label': `Écrire à ${autre}`, maxlength: '4000' });
-  const sourire = h('button', { type: 'button', 'aria-label': 'Emojis', 'aria-expanded': 'false' }, trait('sourire')), envoi = h('button', { type: 'submit', class: 'cv-envoi', 'aria-label': 'Envoyer' }, trait('envoi'));
+  const sourire = h('button', { type: 'button', 'aria-label': 'Emojis', 'aria-expanded': 'false' }, trait('sourire')), envoi = h('button', { type: 'button', class: 'cv-envoi' }), plus = h('button', { type: 'button', class: 'cv-plus', 'aria-label': 'Ajouter une photo ou un fichier', 'aria-expanded': 'false' }, trait('plus'));
+  const ajout = h('div', { class: 'cv-ajout', hidden: true }), prise = h('div', { class: 'cv-prise', hidden: true });
   const sur = h('div', { class: 'cv-sur', hidden: true }), idees = h('div', { class: 'cv-idees', hidden: true }), pano = h('div', { class: 'cv-pano', hidden: true }), pluie = h('div', { class: 'cv-pluie', 'aria-hidden': 'true' });
-  const pied = h('form', { class: 'cv-pied' }, idees, h('div', { class: 'cv-saisie' }, h('div', { class: 'cv-boite' }, sur, h('div', {}, texte, sourire)), envoi), pano);
+  const pied = h('form', { class: 'cv-pied' }, idees, h('div', { class: 'cv-saisie' }, plus, h('div', { class: 'cv-boite' }, sur, h('div', {}, texte, sourire)), prise, envoi), ajout, pano);
   const el = h('section', { class: `conv${plein ? ' plein-e' : ''}${clair ? ' clair' : ''}` }, fil, tete, pied, pluie);
 
+  const retenir = () => memoire.ecrire('attente', attente.filter((a) => !a.piece));
   // --- les messages
   const enBas = () => fil.scrollHeight - fil.scrollTop - fil.clientHeight < 140;
   const descendre = (doux) => fil.scrollTo({ top: fil.scrollHeight, behavior: doux && !calme() ? 'smooth' : 'instant' });
   const tous = () => ranger(recus, attente, moi), trouver = (id) => recus.find((m) => m.id === id);
-  const resume = (m) => (!m || m.supprime ? 'Message supprimé' : m.texte);
 
   function corps(m) {
     if (m.supprime) return [h('i', {}, 'Message supprimé')];
+    if (m.piece) return [objet(m)];
     const n = seuls(m.texte); if (n) return [h('div', { class: `cv-gros${n > 2 ? ' g2' : ''}` }, m.texte)];
     if (cherche) { const a = sansAccent(m.texte), i = a.length === m.texte.length ? a.indexOf(cherche) : -1; if (i >= 0) return [m.texte.slice(0, i), h('mark', {}, m.texte.slice(i, i + cherche.length)), m.texte.slice(i + cherche.length)]; }
     return morceaux(m.texte).map((x) => (x.lien ? h('a', { href: x.lien, target: '_blank', rel: 'noopener noreferrer' }, x.texte) : x.texte));
   }
   function ligne(m, avant, apres) {
     const mien = m.de === moi, bout = !apres || apres.de !== m.de || jourDe(apres.le) !== jourDe(m.le), neuf = !avant || avant.de !== m.de, c = m.cite ? trouver(m.cite) : null, rx = Object.values(m.reactions ?? {});
-    const echec = m.attend && refus === m.id.slice(8), cle = JSON.stringify([m, bout, neuf, cherche, c && resume(c), echec, jourDe(m.le)]), deja = lignes.get(m.id);
+    const echec = m.attend && refus === m.id.slice(8), cle = JSON.stringify([m, bout, neuf, cherche, c && enBref(c), echec, jourDe(m.le)]), deja = lignes.get(m.id);
     if (deja?.cle === cle) return deja.el;
-    const b = h('div', { class: `cv-b${!m.supprime && seuls(m.texte) ? ' nu' : ''}`, tabindex: '0', role: 'group', 'aria-label': `${mien ? 'Vous' : autre}, ${heureDe(m.le)}` },
-      m.cite ? h('button', { type: 'button', class: 'cv-cite', onclick: () => aller(m.cite) }, h('b', {}, c?.de === moi ? 'Vous' : autre), resume(c)) : null,
+    const b = h('div', { class: `cv-b${!m.supprime && (m.piece?.nature === 'photo' || seuls(m.texte)) ? ' nu' : ''}${m.piece?.nature === 'photo' ? ' ph' : ''}`, tabindex: '0', role: 'group', 'aria-label': `${mien ? 'Vous' : autre}, ${heureDe(m.le)}` },
+      m.cite ? h('button', { type: 'button', class: 'cv-cite', onclick: () => aller(m.cite) }, h('b', {}, c?.de === moi ? 'Vous' : autre), enBref(c)) : null,
       corps(m), bout || m.modifie ? h('time', { datetime: m.le }, `${heureDe(m.le)}${m.modifie ? ', modifié' : ''}`) : null, rx.length ? h('span', { class: 'cv-rx', 'aria-label': `Réactions : ${rx.join(' ')}` }, [...new Set(rx)].join('')) : null);
-    const e = h('div', { class: `cv-m${mien ? ' moi' : ''}${bout ? ' bout' : ''}${neuf ? ' neuf' : ''}${rx.length ? ' a-rx' : ''}${m.garde ? ' garde' : ''}${m.attend ? ' attend' : ''}` }, b, echec ? h('button', { type: 'button', class: 'cv-refus', onclick: () => reprendre(m) }, 'Pas parti. Touchez pour le reprendre.') : null);
+    const e = h('div', { class: `cv-m${mien ? ' moi' : ''}${bout ? ' bout' : ''}${neuf ? ' neuf' : ''}${rx.length ? ' a-rx' : ''}${m.garde ? ' garde' : ''}${m.attend ? ' attend' : ''}` }, b, echec ? h('button', { type: 'button', class: 'cv-refus', onclick: () => reprendre(m) }, m.piece ? 'Pas parti. Touchez pour l’enlever.' : 'Pas parti. Touchez pour le reprendre.') : null);
     if (!m.attend && !m.supprime) toucher(b, m.id);
     lignes.set(m.id, { cle, el: e });
     return e;
   }
   const suite = h('div', { class: 'cv-suite' });
   function dessiner(bas = enBas()) {
-    const l = cherche ? tous().filter((m) => !m.supprime && sansAccent(m.texte).includes(cherche)) : tous(), voulu = [];
+    const l = cherche ? tous().filter((m) => !m.supprime && sansAccent(enBref(m)).includes(cherche)) : tous(), voulu = [];
     l.forEach((m, i) => { const j = jourDe(m.le); if (!i || jourDe(l[i - 1].le) !== j) { const k = `jour-${j}`; if (!lignes.has(k)) lignes.set(k, { el: h('div', { class: 'cv-jour' }, j) }); voulu.push(lignes.get(k).el); } voulu.push(ligne(m, l[i - 1], l[i + 1])); });
     if (!l.length) voulu.push(h('p', { class: 'cv-vide' }, cherche ? 'Aucun message avec ce mot.' : `Écrivez à ${autre}. Même juste un emoji.`));
     const fin = l.at(-1);
-    suite.replaceChildren(...(ecrit && !cherche ? [h('div', { class: 'cv-ecrit', role: 'img', 'aria-label': `${autre} écrit` }, h('i'), h('i'), h('i'))] : []), ...(fin?.de === moi && !cherche ? [h('div', { class: 'cv-vu' }, fin.attend ? (coupe ? 'Partira avec le réseau' : 'Envoi…') : vu && vu > fin.le ? 'Vu' : 'Envoyé')] : []));
+    suite.replaceChildren(...(ecrit && !cherche ? [h('div', { class: 'cv-ecrit', role: 'img', 'aria-label': `${autre} écrit` }, h('i'), h('i'), h('i'))] : []), ...(fin?.de === moi && !cherche ? [h('div', { class: 'cv-vu' }, fin.attend ? (refus === fin.id.slice(8) ? '' : coupe ? 'Partira avec le réseau' : 'Envoi…') : vu && vu > fin.le ? 'Vu' : 'Envoyé')] : []));
     voulu.push(suite);
     // On ne touche que ce qui change : une page relue toutes les trois secondes ne doit ni clignoter, ni perdre le doigt posé dessus.
     if (voulu.length !== fil.children.length || voulu.some((x, i) => x !== fil.children[i])) fil.replaceChildren(...voulu);
@@ -159,7 +174,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     if (r.messages) {
       const neufs = r.messages.filter((m) => !connus.has(m.id) && m.de !== moi);
       recus = r.messages; repere = r.repere; for (const m of recus) connus.add(m.id);
-      const ids = new Set(recus.map((m) => m.id)); attente = attente.filter((a) => !recus.some((m) => m.de === moi && m.id.endsWith(a.envoi))); memoire.ecrire('attente', attente);
+      const ids = new Set(recus.map((m) => m.id)); attente = attente.filter((a) => !recus.some((m) => m.de === moi && m.id.endsWith(a.envoi))); retenir();
       for (const k of lignes.keys()) if (!ids.has(k) && !k.startsWith('jour-') && !k.startsWith('attente-')) lignes.delete(k);
       if (neufs.length) ecrit = false;
       dessiner(bas); neufs.forEach((m) => arriver(m.id)); if (neufs.length) { vibrer(8); feter(neufs.at(-1).texte); }
@@ -187,44 +202,218 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       while (attente.length && vivant) {
         const a = attente[0]; if (refus === a.envoi) break;
         let m;
-        try { m = await api('POST', '', { texte: a.texte, envoi: a.envoi, ...(a.cite ? { cite: a.cite } : {}) }); }
-        catch (e) { if (e.statut >= 400 && e.statut < 500 && e.statut !== 401 && e.statut !== 429) { refus = a.envoi; dire(e.message); dessiner(); break; } throw e; }
+        try { m = await api('POST', '', { ...(a.piece ? { piece: { ...a.piece, depot: await deposer(a) } } : { texte: a.texte }), envoi: a.envoi, ...(a.cite ? { cite: a.cite } : {}) }); }
+        catch (e) { if (e.code === 'fichier_absent' && !a.refait) { a.depot = null; a.refait = true; continue; } if (e.statut >= 400 && e.statut < 500 && e.statut !== 401 && e.statut !== 429) { refus = a.envoi; dire(e.message); dessiner(); break; } throw e; }
         const l = lignes.get(`attente-${a.envoi}`); lignes.delete(`attente-${a.envoi}`);
-        attente = attente.filter((x) => x.envoi !== a.envoi); memoire.ecrire('attente', attente); connus.add(m.id);
+        attente = attente.filter((x) => x.envoi !== a.envoi); retenir(); connus.add(m.id);
         if (!trouver(m.id)) recus = [...recus, m];
         if (l) l.el.classList.remove('attend');
         dessiner();
       }
     } finally { part = false; }
   }
-  function reprendre(m) { attente = attente.filter((a) => `attente-${a.envoi}` !== m.id); memoire.ecrire('attente', attente); refus = null; texte.value = m.texte; ajuster(); texte.focus(); dessiner(); }
+  function reprendre(m) { if (m.piece) { attente = attente.filter((a) => `attente-${a.envoi}` !== m.id); refus = null; dessiner(); return; } attente = attente.filter((a) => `attente-${a.envoi}` !== m.id); retenir(); refus = null; texte.value = m.texte; ajuster(); texte.focus(); dessiner(); }
   async function envoyer(t = texte.value.trim()) {
     if (!t) return;
     geste = Date.now();
     if (edite) { const m = edite; edite = null; poser(''); if (t !== m.texte) try { remplacer(await api('PUT', '/modifier', { id: m.id, texte: t })); } catch (e) { dire(e.message); texte.value = t; ajuster(); } return; }
     const a = { envoi: crypto.randomUUID(), texte: t, le: new Date().toISOString(), ...(cite ? { cite: cite.id } : {}) };
-    attente.push(a); memoire.ecrire('attente', attente); cite = null; poser(''); vibrer(8);
+    attente.push(a); retenir(); cite = null; poser(''); vibrer(8);
     if (cherche) fermerRecherche();
     dessiner(true); arriver(`attente-${a.envoi}`); feter(t);
     try { await partir(); } catch { /* il attend : la prochaine lecture le renverra */ }
   }
+  function joindre(blob, piece) {
+    const a = { envoi: crypto.randomUUID(), texte: '', le: new Date().toISOString(), piece: { type: blob.type, octets: blob.size, ...piece }, ...(cite ? { cite: cite.id } : {}) };
+    blobs.set(a.envoi, { blob, url: URL.createObjectURL(blob) }); attente.push(a); cite = null; geste = Date.now(); dessus(); ouvrirAjout(false); if (cherche) fermerRecherche();
+    dessiner(true); arriver(`attente-${a.envoi}`); vibrer(8); partir().catch(() => { /* il attend : la prochaine lecture le renverra */ });
+  }
+  /** Le fichier va droit dans le coffre. Recommencer après une coupure reprend la même place tant qu'il n'est pas arrivé. */
+  async function deposer(a) {
+    if (a.depot) return a.depot;
+    const { depot, url, champs } = await api('POST', '/depot', { nature: a.piece.nature }), corpsF = new FormData();
+    for (const [k, v] of Object.entries(champs)) corpsF.append(k, v);
+    corpsF.append('file', blobs.get(a.envoi).blob);
+    await new Promise((oui, non) => {
+      const x = new XMLHttpRequest(), rate = (statut, message) => non(Object.assign(new Error(message), { statut }));
+      x.upload.onprogress = (e) => { if (e.lengthComputable) objets.get(a.envoi)?.avance?.(e.loaded / e.total); };
+      x.onload = () => (x.status < 300 ? oui() : rate(x.status === 400 || x.status === 403 ? 422 : 0, x.responseText.includes('EntityTooLarge') ? 'Ce fichier est trop lourd.' : 'L’envoi a été refusé. Recommencez.'));
+      x.onerror = x.ontimeout = () => rate(0, 'Pas de réseau.'); x.timeout = 300_000; x.open('POST', url); x.send(corpsF);
+    });
+    objets.get(a.envoi)?.avance?.(1); a.depot = depot;
+    return depot;
+  }
+
+  // --- les vocaux, les photos et les documents : un élément par pièce, gardé
+  const voyant = new IntersectionObserver((l) => l.forEach((x) => { if (x.isIntersecting) x.target.voir?.(); }), { root: fil, rootMargin: '300px' });
+  const LIEN_MS = 50 * 60_000;
+  function objet(m) {
+    const envoiM = m.attend ? m.id.slice(8) : m.id.slice(25);
+    let o = objets.get(envoiM);
+    if (!o) {
+      o = { m, url: blobs.get(envoiM)?.url ?? null, pris: blobs.has(envoiM) ? Infinity : 0 };
+      /** L'adresse de lecture, demandée une fois, refaite avant qu'elle n'expire. */
+      o.lien = async () => {
+        if (o.url && (o.pris === Infinity || Date.now() - o.pris < LIEN_MS)) return o.url;
+        if (o.m.attend) return null;
+        o.demande ??= api('GET', `/piece?id=${encodeURIComponent(o.m.id)}`).finally(() => { o.demande = null; });
+        const x = await o.demande; o.etat = x.etat; if (x.url) { o.url = x.url; o.pris = Date.now(); } return x.url ?? null;
+      };
+      ({ voix: vocal, photo: image, document: papier })[m.piece.nature](o); voyant.observe(o.el); objets.set(envoiM, o);
+    }
+    o.m = m; o.el.classList.toggle('part', Boolean(m.attend)); o.suivre?.();
+    return o.el;
+  }
+
+  // Un seul son à la fois, et il ne dépend d'aucun élément de la page : redessiner la conversation ne peut pas l'arrêter.
+  const son = new Audio(); son.preload = 'auto';
+  let ecoute = null, vitesse = 1;
+  const pauser = () => { son.pause(); };
+  function vocal(o) {
+    const n = o.m.piece, duree = n.duree ?? 1, barres = (n.onde ?? onde([])).map((v) => { const i = h('i'); i.style.height = `${v}%`; return i; });
+    const jouer = h('button', { type: 'button', class: 'cv-jouer', 'aria-label': 'Écouter le vocal' }, trait('jouer')), temps = h('button', { type: 'button', class: 'cv-vit', 'aria-label': 'Vitesse de lecture' }, minutes(duree));
+    const curseur = h('input', { type: 'range', min: '0', max: '100', step: '1', value: '0', 'aria-label': 'Avancer dans le vocal' });
+    o.place = 0;
+    o.peindre = () => {
+      const actif = ecoute === o, va = actif && !son.paused, p = Math.min(1, o.place / duree);
+      barres.forEach((b, i) => b.classList.toggle('lu', i / barres.length < p)); if (document.activeElement !== curseur) curseur.value = String(Math.round(p * 100)); curseur.setAttribute('aria-valuetext', `${minutes(o.place)} sur ${minutes(duree)}`);
+      if (o.va !== va) { o.va = va; jouer.replaceChildren(trait(va ? 'pause' : 'jouer')); jouer.setAttribute('aria-label', va ? 'Mettre en pause' : 'Écouter le vocal'); }
+      temps.textContent = va ? `${String(vitesse).replace('.', ',')}×` : minutes(o.place > 0 ? o.place : duree);
+    };
+    o.lancer = async () => {
+      if (ecoute && ecoute !== o) { const avant = ecoute; son.pause(); ecoute = null; avant.peindre(); }
+      let u = o.url && (o.pris === Infinity || Date.now() - o.pris < LIEN_MS) ? o.url : null;
+      try {
+        u ??= await o.lien(); if (!u) { dire('Ce vocal arrive. Encore un instant.'); return; }
+        if (ecoute !== o || son.src !== u) { ecoute = o; son.src = u; if (o.place > 0 && o.place < duree - .3) { const la = o.place; son.addEventListener('loadedmetadata', () => { son.currentTime = la; }, { once: true }); } else o.place = 0; }
+        son.playbackRate = vitesse; await son.play();
+      } catch (e) { if (e.name === 'AbortError') return; o.peindre(); dire(e.name === 'NotAllowedError' ? 'Touchez encore pour écouter.' : e.statut !== undefined ? e.message : 'Ce vocal ne se lit pas ici.'); }
+    };
+    jouer.addEventListener('click', () => { geste = Date.now(); if (ecoute === o && !son.paused) pauser(); else o.lancer(); });
+    temps.addEventListener('click', () => { vitesse = { 1: 1.5, 1.5: 2, 2: 1 }[vitesse]; son.playbackRate = vitesse; if (ecoute === o && !son.paused) o.peindre(); else o.lancer(); });
+    curseur.addEventListener('input', () => { o.place = Number(curseur.value) / 100 * duree; if (ecoute === o) son.currentTime = o.place; o.peindre(); });
+    o.avance = (p) => { if (p < 1) temps.textContent = `${Math.round(p * 100)} %`; else o.peindre(); };
+    o.el = h('div', { class: 'cv-vocal' }, jouer, h('div', { class: 'cv-onde' }, barres, curseur), temps); o.el.voir = () => o.lien().catch(() => {}); o.peindre();
+  }
+  const suivreSon = () => { if (ecoute) { if (!son.seeking) ecoute.place = son.currentTime; ecoute.peindre(); } };
+  let battement; const battre = () => { suivreSon(); battement = son.paused ? 0 : requestAnimationFrame(battre); };
+  son.addEventListener('play', () => { cancelAnimationFrame(battement); battre(); }); son.addEventListener('pause', suivreSon);
+  son.addEventListener('ended', () => {
+    const o = ecoute; if (!o) return; ecoute = null; o.place = 0; o.peindre();
+    const l = tous(), suivant = l[l.findIndex((m) => m.id === o.m.id) + 1]; // deux vocaux qui se suivent s'écoutent d'un trait
+    if (suivant?.piece?.nature === 'voix' && suivant.de === o.m.de) { objet(suivant); objets.get(suivant.attend ? suivant.id.slice(8) : suivant.id.slice(25)).lancer(); }
+  });
+
+  function image(o) {
+    const { l, h: haut } = o.m.piece, im = h('img', { alt: o.m.de === moi ? 'Votre photo' : `Photo de ${autre}`, decoding: 'async', draggable: 'false' });
+    if (l && haut) im.style.aspectRatio = `${l} / ${haut}`;
+    let essais = 0;
+    o.el = h('button', { type: 'button', class: 'cv-photo', 'aria-label': `Ouvrir la photo${o.m.de === moi ? '' : ` de ${autre}`}`, onclick: () => { if (im.src) agrandir(im.src, o.el); } }, im, h('span', { class: 'cv-avance', hidden: true }));
+    o.el.voir = async () => { if (im.src) return; try { const u = await o.lien(); if (u) im.src = u; } catch { /* au prochain passage */ } };
+    im.addEventListener('load', () => { if (enBas()) descendre(); });
+    im.addEventListener('error', () => { if (essais++ < 1) { o.url = null; o.pris = 0; im.removeAttribute('src'); o.el.voir(); } });
+    o.avance = (p) => { const a = o.el.querySelector('.cv-avance'); a.hidden = p >= 1; a.textContent = `${Math.round(p * 100)} %`; };
+    if (o.url) im.src = o.url;
+  }
+  function agrandir(u, retour) { const fermer = fenetre('La photo', 'cv-menu cv-grande', retour, h('button', { type: 'button', class: 'cv-fermer', 'aria-label': 'Fermer la photo', onclick: () => fermer() }, trait('non')), h('img', { src: u, alt: 'La photo en grand' })); }
+
+  function papier(o) {
+    const p = o.m.piece, ext = (p.nom.split('.').length > 1 ? p.nom.split('.').at(-1) : 'doc').slice(0, 4).toUpperCase(), dit = h('span', {}, poids(p.octets)), a = h('a', { class: 'cv-papier', role: 'link', 'aria-disabled': 'true', tabindex: '0', target: '_blank', rel: 'noopener noreferrer' }, h('i', { 'aria-hidden': 'true' }, ext), h('div', {}, h('b', {}, p.nom), dit));
+    let tours = 0, prevu;
+    const montrer = async () => {
+      clearTimeout(prevu);
+      if (o.m.attend) return;
+      try {
+        const u = await o.lien();
+        if (u) { a.href = u; a.removeAttribute('aria-disabled'); dit.textContent = poids(p.octets); } else if (o.etat === 'refuse') { a.classList.add('bloque'); dit.textContent = 'Bloqué par l’antivirus'; } else { dit.textContent = 'On le vérifie…'; if (vivant && tours++ < 40) prevu = setTimeout(montrer, 3000); }
+      } catch { if (vivant && tours++ < 40) prevu = setTimeout(montrer, 6000); }
+    };
+    a.addEventListener('click', (e) => { if (!a.href) { e.preventDefault(); dire(o.etat === 'refuse' ? 'Ce fichier a été bloqué par l’antivirus.' : 'L’antivirus le vérifie. Encore un instant.'); montrer(); } });
+    o.avance = (x) => { dit.textContent = x < 1 ? `${Math.round(x * 100)} %` : 'On le vérifie…'; };
+    o.suivre = () => { if (!o.m.attend && !a.href && !prevu && o.etat !== 'refuse') montrer(); };
+    o.url = null; o.pris = 0; // même le sien ne s'ouvre qu'une fois vérifié
+    o.el = a; a.voir = montrer;
+  }
+
+  // --- enregistrer : toucher pour parler, ou garder le doigt appuyé et relâcher pour envoyer
+  const FORMATS = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'], VOCAL_MAX_S = 10 * 60;
+  let prend = null, appui = null, ignorer = false;
+  async function commencer() {
+    if (prend) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { dire('Ce navigateur ne sait pas enregistrer. Essayez avec Safari ou Chrome.'); return; }
+    const p = prend = { mesures: [], debut: 0 }; pauser(); if (panneau) ouvrirPano(false); ouvrirAjout(false);
+    try { p.flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { if (prend === p) prend = null; bouton(); dire(e.name === 'NotAllowedError' ? 'Autorisez le micro dans les réglages du navigateur.' : 'Aucun micro trouvé.'); return; }
+    if (prend !== p || !vivant) { p.flux.getTracks().forEach((t) => t.stop()); return; }
+    const type = FORMATS.find((t) => MediaRecorder.isTypeSupported(t)), bouts = [];
+    p.rec = new MediaRecorder(p.flux, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32_000 });
+    p.rec.addEventListener('dataavailable', (e) => { if (e.data.size) bouts.push(e.data); });
+    p.fini = new Promise((ok) => { p.rec.addEventListener('stop', () => ok(new Blob(bouts, { type: (p.rec.mimeType || type || 'audio/mp4').split(';')[0] })), { once: true }); });
+    p.rec.start(); p.debut = performance.now(); vibrer(12);
+    const chrono = h('b', {}, '0:00'), vive = h('div', { class: 'cv-onde', 'aria-hidden': 'true' });
+    prise.replaceChildren(h('button', { type: 'button', 'aria-label': 'Jeter ce vocal', onclick: () => finir(false) }, trait('jeter')), chrono, vive); prise.hidden = false; el.classList.add('prend'); bouton();
+    try { p.ctx = new AudioContext(); const an = p.ctx.createAnalyser(); an.fftSize = 1024; p.ctx.createMediaStreamSource(p.flux).connect(an); p.lire = () => { const d = new Float32Array(an.fftSize); an.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((t, x) => t + x * x, 0) / d.length); }; } catch { p.lire = () => .05; }
+    p.tic = setInterval(() => {
+      const s = (performance.now() - p.debut) / 1000, v = p.lire(); p.mesures.push(v); chrono.textContent = minutes(s);
+      const i = h('i'); i.style.height = `${Math.min(100, 10 + v * 420)}%`; vive.append(i); while (vive.children.length > 60) vive.firstChild.remove();
+      if (s >= VOCAL_MAX_S) finir(true);
+    }, 90);
+  }
+  async function finir(garder) {
+    const p = prend; if (!p) return; prend = null; clearInterval(p.tic);
+    const duree = p.debut ? (performance.now() - p.debut) / 1000 : 0;
+    if (p.rec && p.rec.state !== 'inactive') p.rec.stop();
+    const blob = p.fini ? await p.fini : null; p.flux?.getTracks().forEach((t) => t.stop()); p.ctx?.close().catch(() => {});
+    if (!prend) { prise.hidden = true; el.classList.remove('prend'); bouton(); }
+    if (!garder || !vivant) return;
+    if (duree < 1 || !blob?.size) { dire('Trop court. Parlez un peu plus longtemps.'); return; }
+    joindre(blob, { nature: 'voix', duree: Math.max(1, Math.round(duree)), onde: onde(p.mesures) });
+  }
+  /** Le bouton dit ce qu'il fera : parler quand il n'y a rien d'écrit, envoyer sinon. */
+  function bouton() {
+    const quoi = prend || edite || texte.value.trim() ? 'envoi' : 'micro';
+    envoi.classList.toggle('pret', quoi === 'envoi'); if (envoi.dataset.quoi === quoi) return;
+    envoi.dataset.quoi = quoi; envoi.replaceChildren(trait(quoi)); envoi.setAttribute('aria-label', quoi === 'envoi' ? 'Envoyer' : 'Enregistrer un vocal');
+  }
+
+  // --- photos et fichiers
+  const CHOIX_FICHIER = '.pdf,.docx,.xlsx,.pptx,image/jpeg,image/png,image/webp', COTE_MAX = 1600, LOURD = 15 * 1024 * 1024;
+  const fPhoto = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true }), fFichier = h('input', { type: 'file', accept: CHOIX_FICHIER, hidden: true });
+  /** Le téléphone allège la photo, et le lieu où elle a été prise disparaît avec. */
+  async function alleger(f) {
+    const im = await createImageBitmap(f, { imageOrientation: 'from-image' }), k = Math.min(1, COTE_MAX / Math.max(im.width, im.height)), c = Object.assign(h('canvas'), { width: Math.max(1, Math.round(im.width * k)), height: Math.max(1, Math.round(im.height * k)) }), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); im.close?.();
+    return { blob: await new Promise((ok, non) => { c.toBlob((b) => (b ? ok(b) : non(new Error('photo'))), 'image/jpeg', .8); }), l: c.width, h: c.height };
+  }
+  async function envoyerFichiers(l) {
+    for (const f of [...l].slice(0, 10)) {
+      if (f.type.startsWith('image/') && !/svg/.test(f.type)) { try { const { blob, ...t } = await alleger(f); joindre(blob, { nature: 'photo', ...t }); } catch { dire('Cette photo ne s’ouvre pas. Essayez-en une autre.'); } }
+      else if (!/\.(pdf|docx|xlsx|pptx)$/i.test(f.name)) dire('Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.');
+      else if (f.size > LOURD) dire('Ce fichier est trop lourd. 15 Mo au plus.');
+      else joindre(f, { nature: 'document', nom: f.name.slice(0, 120) });
+    }
+  }
+  for (const f of [fPhoto, fFichier]) f.addEventListener('change', () => { const l = [...f.files]; f.value = ''; envoyerFichiers(l); });
+  ajout.append(...[['photo', 'Photo', fPhoto], ['fichier', 'Fichier', fFichier]].map(([t, n, f]) => h('button', { type: 'button', onclick: () => f.click() }, h('i', {}, trait(t)), n)), fPhoto, fFichier);
+  function ouvrirAjout(oui) { if (oui && panneau) ouvrirPano(false); ajout.hidden = !oui; plus.setAttribute('aria-expanded', String(oui)); if (oui) { texte.blur(); ajout.querySelector('button').focus({ preventScroll: true }); } }
+
   /** Vide le champ, et ce qui était au-dessus. */
   function poser(t) { texte.value = t; memoire.ecrire('brouillon', t); ajuster(); dessus(); idees.hidden = true; }
   function dessus() {
     const m = edite ?? cite; sur.hidden = !m;
-    sur.replaceChildren(...(m ? [h('div', {}, h('b', {}, edite ? 'Modifier' : m.de === moi ? 'Vous' : autre), h('span', {}, m.texte)), h('button', { type: 'button', 'aria-label': 'Annuler', onclick: () => { const e = edite; edite = cite = null; if (e) poser(''); else dessus(); texte.focus(); } }, trait('non'))] : []));
+    sur.replaceChildren(...(m ? [h('div', {}, h('b', {}, edite ? 'Modifier' : m.de === moi ? 'Vous' : autre), h('span', {}, enBref(m))), h('button', { type: 'button', 'aria-label': 'Annuler', onclick: () => { const e = edite; edite = cite = null; if (e) poser(''); else dessus(); texte.focus(); } }, trait('non'))] : []));
   }
-  function ajuster() { texte.style.height = 'auto'; texte.style.height = `${Math.min(texte.scrollHeight, 132)}px`; envoi.classList.toggle('pret', Boolean(texte.value.trim())); }
+  function ajuster() { texte.style.height = 'auto'; texte.style.height = `${Math.min(texte.scrollHeight, 132)}px`; bouton(); }
 
   // --- toucher un message : appui long, glisser pour répondre, deux touches pour un cœur
   function toucher(b, id) {
     let t, x0, y0, dx = 0, tenu = false, dernier = 0;
     const fin = () => { clearTimeout(t); b.classList.remove('tenu'); if (dx > 56) { repondre(trouver(id)); vibrer(10); } b.style.transform = ''; dx = 0; };
-    b.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a') || e.button) return; x0 = e.clientX; y0 = e.clientY; tenu = false; if (e.pointerType !== 'mouse') t = setTimeout(() => { tenu = true; b.classList.add('tenu'); vibrer(14); menu(id, b); }, 380); });
+    b.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a,input') || e.button) return; x0 = e.clientX; y0 = e.clientY; tenu = false; if (e.pointerType !== 'mouse') t = setTimeout(() => { tenu = true; b.classList.add('tenu'); vibrer(14); menu(id, b); }, 380); });
     b.addEventListener('pointermove', (e) => { if (x0 == null || e.pointerType === 'mouse') return; const a = e.clientX - x0, v = Math.abs(e.clientY - y0); if (Math.abs(a) > 8 || v > 8) clearTimeout(t); if (a > 10 && v < 26 && !tenu) { dx = Math.min(a * .7, 84); b.style.transform = `translateX(${dx}px)`; } });
     b.addEventListener('pointerup', (e) => {
       const court = x0 != null && !tenu && dx < 8 && Math.abs(e.clientX - x0) < 8 && Math.abs(e.clientY - y0) < 8; fin(); x0 = null; if (!court) return;
-      if (Date.now() - dernier < 320) { dernier = 0; const m = trouver(id); reagir(id, m?.reactions?.[moi] === '❤️' ? null : '❤️'); } else { dernier = Date.now(); const m = trouver(id); if (m && seuls(m.texte)) pleuvoir(graphemes(m.texte.replace(/\s/g, '')), 14); }
+      if (Date.now() - dernier < 320) { dernier = 0; const m = trouver(id); reagir(id, m?.reactions?.[moi] === '❤️' ? null : '❤️'); } else { dernier = Date.now(); const m = trouver(id); if (m && !m.piece && seuls(m.texte)) pleuvoir(graphemes(m.texte.replace(/\s/g, '')), 14); }
     });
     b.addEventListener('pointercancel', () => { dx = 0; fin(); x0 = null; });
     b.addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); if (!tenu) menu(id, b); });
@@ -249,12 +438,12 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     const faire = (chemin, corpsR, mot) => { api('PUT', chemin, { id, ...corpsR }).then((r) => { remplacer(r); if (mot) dire(mot); }, (e) => dire(e.message)); };
     fermer = fenetre('Ce message', 'cv-menu', b,
       h('div', { class: 'cv-rs' }, REACTIONS.map((r) => h('button', { type: 'button', 'aria-label': `Réagir ${r}`, 'aria-pressed': String(actuel === r), onclick: () => { fermer(); reagir(id, actuel === r ? null : r); } }, r)), h('button', { type: 'button', class: 'cv-autre', 'aria-label': 'Choisir un autre emoji', onclick: () => { fermer(); pourQui = id; ouvrirPano(true); } }, '+')),
-      h('div', { class: 'cv-ap' }, m.texte),
+      h('div', { class: 'cv-ap' }, enBref(m)),
       h('div', { class: 'cv-ac' },
         un('Répondre', () => { fermer(); repondre(m); return false; }),
-        un('Copier', () => { navigator.clipboard?.writeText(m.texte).then(() => dire('Copié.'), () => dire('La copie a été refusée.')); }),
+        m.piece ? null : un('Copier', () => { navigator.clipboard?.writeText(m.texte).then(() => dire('Copié.'), () => dire('La copie a été refusée.')); }),
         un(m.garde ? 'Ne plus garder' : 'Garder', () => faire('/garder', { garde: !m.garde }, m.garde ? 'Retiré.' : 'Gardé, pour vous seul.')),
-        m.de === moi ? un('Modifier', () => { fermer(); cite = null; edite = m; texte.value = m.texte; ajuster(); dessus(); texte.focus(); return false; }) : null,
+        m.de === moi && !m.piece ? un('Modifier', () => { fermer(); cite = null; edite = m; texte.value = m.texte; ajuster(); dessus(); texte.focus(); return false; }) : null,
         m.de === moi ? un('Supprimer', (e) => { const x = e.currentTarget; if (x.dataset.sur) { faire('/supprimer', {}, 'Supprimé pour vous deux.'); return true; } x.dataset.sur = '1'; x.textContent = 'Supprimer pour vous deux ?'; return false; }, 'non') : null));
   }
 
@@ -297,7 +486,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   async function ouvrirPano(oui) {
     panneau = oui; if (!oui) pourQui = null;
     sourire.setAttribute('aria-expanded', String(oui)); pano.hidden = !oui; if (!oui) return;
-    texte.blur(); idees.hidden = true;
+    ouvrirAjout(false); texte.blur(); idees.hidden = true;
     if (!pano.firstChild) {
       pano.append(h('p', { class: 'cv-vide' }, 'Les emojis arrivent…'));
       try { const { EMOJIS } = await import('./emojis.js'); pano.replaceChildren(...remplir(EMOJIS)); } catch { pano.replaceChildren(); ouvrirPano(false); dire('Les emojis n’arrivent pas. Réessayez dans un instant.'); return; }
@@ -324,13 +513,25 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   loupe.addEventListener('click', () => { if (!champCherche.hidden) { fermerRecherche(); return; } champCherche.hidden = false; loupe.setAttribute('aria-expanded', 'true'); champCherche.focus(); });
   champCherche.addEventListener('input', () => { cherche = sansAccent(champCherche.value.trim()); dessiner(false); });
   sourire.addEventListener('click', () => { const o = !panneau; ouvrirPano(o); if (!o) texte.focus(); });
-  texte.addEventListener('focus', () => { if (panneau) ouvrirPano(false); });
+  plus.addEventListener('click', () => ouvrirAjout(ajout.hidden));
+  texte.addEventListener('focus', () => { if (panneau) ouvrirPano(false); if (!ajout.hidden) ouvrirAjout(false); });
   texte.addEventListener('input', () => { geste = Date.now(); if (!edite) memoire.ecrire('brouillon', texte.value); ajuster(); suggerer(); if (texte.value.trim() && Date.now() - dernierEcrit > ECRIT_TOUS_LES_MS) { dernierEcrit = Date.now(); api('PUT', '/ecrit', {}).catch(() => {}); } });
   // Sur un téléphone, « Entrée » va à la ligne, comme partout. Avec un vrai clavier, elle envoie.
   texte.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); envoyer(); } });
-  envoi.addEventListener('pointerdown', (e) => e.preventDefault()); // le clavier reste ouvert
+  envoi.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); if (e.button || prend || envoi.dataset.quoi !== 'micro') return; // preventDefault : le clavier reste ouvert
+    appui = { t: Date.now(), x: e.clientX }; ignorer = true; envoi.setPointerCapture?.(e.pointerId); commencer();
+  });
+  envoi.addEventListener('pointermove', (e) => { if (appui && prend?.debut && e.clientX - appui.x < -90) { appui = null; vibrer(20); finir(false); } });
+  envoi.addEventListener('pointerup', () => { if (appui && prend?.debut && Date.now() - appui.t > 600) finir(true); appui = null; setTimeout(() => { ignorer = false; }, 60); });
+  envoi.addEventListener('pointercancel', () => { appui = null; ignorer = false; });
+  envoi.addEventListener('contextmenu', (e) => e.preventDefault());
+  envoi.addEventListener('click', () => { if (ignorer) { ignorer = false; return; } if (prend) finir(true); else if (envoi.dataset.quoi === 'envoi') envoyer(); else commencer(); });
   pied.addEventListener('submit', (e) => { e.preventDefault(); envoyer(); });
-  fil.addEventListener('pointerdown', () => { geste = Date.now(); if (panneau) ouvrirPano(false); });
+  texte.addEventListener('paste', (e) => { const l = [...(e.clipboardData?.files ?? [])]; if (l.length) { e.preventDefault(); envoyerFichiers(l); } });
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  el.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); envoyerFichiers(e.dataTransfer.files); } });
+  fil.addEventListener('pointerdown', () => { geste = Date.now(); if (panneau) ouvrirPano(false); if (!ajout.hidden) ouvrirAjout(false); });
   const taille = new ResizeObserver(() => { const bas = enBas(); fil.style.paddingTop = `${tete.offsetHeight + 6}px`; fil.style.paddingBottom = `${pied.offsetHeight + 8}px`; if (bas) descendre(); });
   taille.observe(tete); taille.observe(pied); taille.observe(el);
   const vue = plein ? window.visualViewport : null, suivreClavier = () => { el.style.height = `${vue.height}px`; el.style.transform = vue.offsetTop ? `translateY(${vue.offsetTop}px)` : ''; el.classList.toggle('clavier', innerHeight - vue.height > 120); };
@@ -341,5 +542,5 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   requestAnimationFrame(() => { ajuster(); descendre(); });
   if (depart?.nouveaux) marquerLu();
   minuteur = setTimeout(relire, depart ? 400 : 0);
-  return { el, arreter() { vivant = false; clearTimeout(minuteur); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
+  return { el, arreter() { vivant = false; finir(false); son.pause(); son.removeAttribute('src'); voyant.disconnect(); for (const b of blobs.values()) URL.revokeObjectURL(b.url); clearTimeout(minuteur); taille.disconnect(); vue?.removeEventListener('resize', suivreClavier); vue?.removeEventListener('scroll', suivreClavier); document.removeEventListener('visibilitychange', revenir); removeEventListener('online', revenir); } };
 }

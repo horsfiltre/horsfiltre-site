@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
-import { MONDES, chercherEmojis, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
+import { MONDES, chercherEmojis, enBref, minutes, onde, poids, heureDe, jourDe, morceaux, ranger, seuls, suggestions } from '../js/conversation.js';
 import { EMOJIS } from '../js/emojis.js';
 
 const lire = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -33,4 +33,9 @@ test('mondes : le blanc se lit sur chaque bulle, les images sont là des deux c�
     for (const c of couleurs) assert.ok(1.05 / (lum(c) + .05) >= 4.5, `${nom} ${c}`);
     for (const [f, max] of [[`${id}.webp`, 130_000], [`${id}-petit.webp`, 16_000]]) { const u = (d) => new URL(`../../${d}/mondes/${f}`, import.meta.url); assert.ok(statSync(u('coulisses')).size < max, `${f} ${statSync(u('coulisses')).size}`); assert.ok(readFileSync(u('coulisses')).equals(readFileSync(u('admin')))); }
   }
+});
+test('pièces : l’onde a toujours la même longueur, et un fichier se dit en quelques mots', () => {
+  for (const l of [[], [.1], Array(7).fill(.2), Array.from({ length: 900 }, (_, i) => i / 900)]) { const o = onde(l); assert.equal(o.length, 40); assert.ok(o.every((x) => x >= 8 && x <= 100)); }
+  assert.deepEqual([minutes(9), minutes(75.6)], ['0:09', '1:15']); assert.deepEqual([poids(300), poids(1_450_000)], ['1\u00a0Ko', '1,5\u00a0Mo'.replace('1,5', (1.45).toFixed(1).replace('.', ','))]);
+  assert.deepEqual([enBref({ piece: { nature: 'voix', duree: 9 } }), enBref({ piece: { nature: 'photo' } }), enBref({ piece: { nature: 'document', nom: 'CV.pdf' } }), enBref({ supprime: true }), enBref({ texte: 'Oui' })], ['Vocal, 0:09', 'Photo', 'CV.pdf', 'Message supprimé', 'Oui']);
 });

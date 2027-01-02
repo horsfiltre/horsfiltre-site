@@ -5,19 +5,23 @@
 // relire une fois de trop, jamais manquer un message.
 import { ErreurVersion } from '../magasin.mts';
 import type { ContexteModule, ModuleServeur } from '../noyau.mts';
-import { introuvable, objet, refuser, texteLong } from './outils.mts';
+import type { Nature, Piece } from '../coffre.mts';
+import { FORMAT_DEPOT } from '../coffre.mts';
+import { introuvable, ligne, objet, refuser, texteLong } from './outils.mts';
 
 type Qui = 'candidat' | 'equipe';
 export type Message = {
   id: string; de: Qui; texte: string; le: string;
   /** Le message auquel on répond. Son numéro seulement : s'il est supprimé, plus rien n'en reste ici. */
   cite?: string;
+  /** Un vocal, une photo ou un document. Le fichier est dans le coffre ; ici, de quoi le montrer. */
+  piece?: Piece;
   modifie?: string; supprime?: true;
   reactions?: Partial<Record<Qui, string>>;
   garde?: Partial<Record<Qui, true>>;
 };
 /** Ce qui part à l'écran : ce que l'autre garde pour lui ne se voit pas. */
-type Vu = Omit<Message, 'garde'> & { garde?: true };
+type Vu = Omit<Message, 'garde' | 'piece'> & { garde?: true; piece?: Omit<Piece, 'fichier'> };
 type Lu = Partial<Record<Qui, string>>;
 const GARDES = 400, SIGNES = 4000, ECRIT_MS = 7000;
 const FORMAT_ID = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[\w-]{8,40}$/;
@@ -32,11 +36,23 @@ async function changer<T>({ rayon }: ContexteModule, cle: string, faire: (avant:
     try { return (await rayon.ecrire<T>(cle, apres, f?.version ?? 0)).valeur; } catch (e) { if (!(e instanceof ErreurVersion) || essai === 6) throw e; }
   }
 }
+const NATURES: readonly Nature[] = ['voix', 'photo', 'document'];
+const nature = (v: unknown): Nature => NATURES.find((n) => n === v) ?? refuser('Ce fichier n’est pas pris en charge.');
+const entier = (v: unknown, max: number) => (typeof v === 'number' && v > 0 && v <= max ? Math.round(v) : undefined);
+/** Ce que le téléphone dit du fichier sert à l'affichage, jamais à la sécurité : le type et le poids, c'est nous qui les lisons. */
+async function prendre({ fichiers }: ContexteModule, v: unknown): Promise<Piece> {
+  const o = objet(v), n = nature(o.nature), depot = typeof o.depot === 'string' && FORMAT_DEPOT.test(o.depot) ? o.depot : refuser('L’envoi est à refaire.'), nom = n === 'document' ? ligne(o.nom, 120) ?? 'Document' : undefined;
+  const r = await fichiers.ranger(depot, n, nom);
+  if (r === 'absent') return refuser('Le fichier n’est pas arrivé. Renvoyez-le.', 409, 'fichier_absent');
+  if (r === 'inconnu') return refuser(n === 'document' ? 'Ce fichier ne passe pas. Envoyez un PDF, un Word, un Excel, un PowerPoint ou une image.' : 'Ce fichier ne passe pas.', 422, 'fichier_refuse');
+  const duree = n === 'voix' ? entier(o.duree, 3600) : undefined, onde = n === 'voix' && Array.isArray(o.onde) ? o.onde.slice(0, 48).map((x) => Math.min(100, Math.max(4, Math.round(Number(x) || 4)))) : undefined, l = n === 'photo' ? entier(o.l, 9000) : undefined, h = n === 'photo' ? entier(o.h, 9000) : undefined;
+  return { nature: n, fichier: depot, ...r, ...(nom ? { nom } : {}), ...(duree ? { duree } : {}), ...(onde?.length ? { onde } : {}), ...(l && h ? { l, h } : {}) };
+}
 const avancer = (c: ContexteModule) => changer<{ le: string }>(c, 'fil', () => ({ le: c.maintenant.toISOString() }));
 
 const sien = (qui: Qui) => {
   const autre: Qui = qui === 'candidat' ? 'equipe' : 'candidat';
-  const montrer = ({ garde, ...m }: Message): Vu => (garde?.[qui] ? { ...m, garde: true } : m);
+  const montrer = ({ garde, piece, ...m }: Message): Vu => { const { fichier: _cle, ...p } = piece ?? { fichier: '' }; return { ...m, ...(piece ? { piece: p as Omit<Piece, 'fichier'> } : {}), ...(garde?.[qui] ? { garde: true as const } : {}) }; };
   const tout = async ({ rayon }: ContexteModule) => {
     const fil = await rayon.lire('fil'); // avant les messages : ce qui arrive pendant la lecture sera relu
     const [m, lu] = await Promise.all([rayon.lister<Message>('m-'), rayon.lire<Lu>('lu')]);
@@ -62,21 +78,40 @@ const sien = (qui: Qui) => {
       return (fil?.version ?? 0) === connu ? { repere: connu, vu: lu?.valeur[autre] ?? null, ecrit } : { ...await tout(c), ecrit };
     },
     'POST ': async (c: ContexteModule) => {
-      const { rayon, corps, maintenant } = c, o = objet(corps()), texte = texteLong(o.texte, SIGNES) || refuser('Votre message est vide.');
+      const { rayon, corps, maintenant } = c, o = objet(corps()), avec = o.piece !== undefined, texte = avec ? '' : texteLong(o.texte, SIGNES) || refuser('Votre message est vide.');
       const envoi = typeof o.envoi === 'string' && /^[\w-]{8,40}$/.test(o.envoi) ? o.envoi : refuser('Rechargez la page, puis recommencez.');
       const cite = o.cite === undefined || o.cite === null ? undefined : typeof o.cite === 'string' && FORMAT_ID.test(o.cite) && await rayon.lire(`m-${o.cite}`) ? o.cite : introuvable('Le message auquel vous répondez n’existe plus.');
       // La trace ne garde que le numéro et l'heure : supprimer un message n'en laisse aucune copie.
       let { le } = { le: maintenant.toISOString() };
       const trace = `envoi-${qui}-${envoi}`;
       try { await rayon.ecrire(trace, { le }, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; le = (await rayon.lire<{ le: string }>(trace))!.valeur.le; }
-      const id = `${le}-${envoi}`, m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}) };
       // Déjà arrivé : on rend ce qui est rangé. Coupé entre la trace et le message : on finit le travail.
+      const id = `${le}-${envoi}`, deja = await rayon.lire<Message>(`m-${id}`);
+      if (deja) return montrer(deja.valeur);
+      const m: Message = { id, de: qui, texte, le, ...(cite ? { cite } : {}), ...(avec ? { piece: await prendre(c, o.piece) } : {}) };
       try { await rayon.ecrire(`m-${id}`, m, 0); } catch (e) { if (!(e instanceof ErreurVersion)) throw e; return montrer((await rayon.lire<Message>(`m-${id}`))!.valeur); }
       await avancer(c);
       return montrer(m);
     },
-    'PUT /modifier': (c: ContexteModule) => sur(c, true, (m, o) => ({ ...m, texte: texteLong(o.texte, SIGNES) || refuser('Votre message est vide.'), modifie: c.maintenant.toISOString() })),
-    'PUT /supprimer': (c: ContexteModule) => sur(c, true, (m) => ({ id: m.id, de: m.de, le: m.le, texte: '', supprime: true })),
+    /** Une place dans l'entrée du coffre, pour un seul fichier. */
+    'POST /depot': async (c: ContexteModule) => { const n = nature(objet(c.corps()).nature); const { fichiers } = c; await fichiers.compter(); return fichiers.deposer(n); },
+    /** Où lire la pièce d'un message, pour une heure. Un document ne s'ouvre qu'une fois l'antivirus passé. */
+    'GET /piece': async (c: ContexteModule) => {
+      const id = c.requete.id ?? '', f = FORMAT_ID.test(id) ? await c.rayon.lire<Message>(`m-${id}`) : undefined, p = f?.valeur.piece ?? introuvable('Ce fichier n’existe plus.');
+      if (p.refuse) return { etat: 'refuse' };
+      const a = await c.fichiers.analyse(p);
+      if (a === 'attente') return { etat: 'attente' };
+      if (a === 'sain') return { etat: 'pret', url: await c.fichiers.adresse(p) };
+      await c.fichiers.supprimer(p); await changer<Message>(c, `m-${id}`, (m) => m?.piece && { ...m, piece: { ...m.piece, refuse: true } }); await avancer(c);
+      return { etat: 'refuse' };
+    },
+    'PUT /modifier': (c: ContexteModule) => sur(c, true, (m, o) => (m.piece ? refuser('Seul un texte se modifie.') : { ...m, texte: texteLong(o.texte, SIGNES) || refuser('Votre message est vide.'), modifie: c.maintenant.toISOString() })),
+    'PUT /supprimer': async (c: ContexteModule) => {
+      let piece: Piece | undefined;
+      const r = await sur(c, true, (m) => { piece = m.piece; return { id: m.id, de: m.de, le: m.le, texte: '', supprime: true }; });
+      if (piece && !piece.refuse) await c.fichiers.supprimer(piece); // le fichier part avec le message
+      return r;
+    },
     'PUT /reaction': (c: ContexteModule) => sur(c, false, (m, o) => {
       const { [qui]: _avant, ...reste } = m.reactions ?? {};
       if (o.emoji === null) return { ...m, reactions: reste };
@@ -92,7 +127,7 @@ export const messages: ModuleServeur = {
   id: 'messages', etat: 'ouvert', routes: sien('candidat'), equipe: sien('equipe'),
   nouvelles: async (c) => {
     const { nouveaux, messages: l } = await sien('candidat')['GET '](c), dernier = l.filter((m) => m.de === 'equipe' && !m.supprime).at(-1);
-    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : 'Un message pour vous.' }] : [];
+    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
   },
   aFaire: async (c) => {
     const { nouveaux, messages: l } = await sien('equipe')['GET '](c), premier = l.filter((m) => m.de === 'candidat' && !m.supprime).at(-nouveaux);
