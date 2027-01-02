@@ -1,0 +1,34 @@
+{
+ "depots": {
+  "ubuntu": [
+   "https://archive.ubuntu.com/ubuntu/",
+   "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/"
+  ],
+  "texlive": [
+   "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/",
+   "https://ftp.tu-chemnitz.de/pub/tug/historic/systems/texlive/"
+  ]
+ },
+ "sources": [
+  { "nom": "texlive-source", "version": "2026 (20260301)", "role": "toile", "depot": "texlive", "chemin": "2026/texlive-20260301-source.tar.xz", "octets": 99377088, "sha256": "cb120d314d3ceb23ac608af17ddd2c623afcf02331f400a0f25eead5b8ac1d70" },
+  { "nom": "fontawesome5", "version": "5.15.4 (TeX Live 2023)", "role": "disque", "depot": "texlive", "chemin": "2023/tlnet-final/archive/fontawesome5.tar.xz", "octets": 866312, "sha256": "4d85aab86f679d360e7c7c812a055d9c03dd658e31bccfca4a97604497b0cc1c" },
+  { "nom": "texlive-base", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-base/texlive-base_2023.20240207-1_all.deb", "octets": 21746552, "sha256": "d5fb8e71ede65344896349498fc9d8931dfdc69892c601f0c406c2767ccd6216" },
+  { "nom": "texlive-latex-base", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-base/texlive-latex-base_2023.20240207-1_all.deb", "octets": 1238032, "sha256": "abab46588cb0071216b440e2f7b1daaba57d768b1e8974e42c0b5a12f1c7b1d0" },
+  { "nom": "texlive-latex-recommended", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-base/texlive-latex-recommended_2023.20240207-1_all.deb", "octets": 8825924, "sha256": "5dfb6d1082e5eba3a6f7fcc6f0e10c9864fceb4491abbb69d3a9480b908ae75c" },
+  { "nom": "texlive-latex-extra", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-extra/texlive-latex-extra_2023.20240207-1_all.deb", "octets": 19240988, "sha256": "db88906dc6c7d814edbb878041d75e389c6d898b76fa5dc2efe71abb9da5f0fd" },
+  { "nom": "texlive-pictures", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-base/texlive-pictures_2023.20240207-1_all.deb", "octets": 16708740, "sha256": "d2c81e3e52d4f53bcf00b43660096018c50c6c1eef7368fa1bdaa13d464d3638" },
+  { "nom": "texlive-lang-french", "version": "2023.20240207-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/t/texlive-lang/texlive-lang-french_2023.20240207-1_all.deb", "octets": 91505680, "sha256": "65a93b4813e27a3a460da6fea77d50a103d3145055d15286d79ce327d6c79c49" },
+  { "nom": "lmodern", "version": "2.005-1", "role": "disque", "depot": "ubuntu", "chemin": "pool/universe/l/lmodern/lmodern_2.005-1_all.deb", "octets": 9541912, "sha256": "c12dcbcd404c14147dcae47d74fcc85cef64758ab98ba6c9e728c717a9b3633c" },
+  { "nom": "emscripten", "version": "3.1.6~dfsg-7", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/e/emscripten/emscripten_3.1.6~dfsg-7_all.deb", "octets": 93235030, "sha256": "b3583e5659616bdd3dceac5cd6835fb63374a0dc661d7788c0e2bd7bff25656e" },
+  { "nom": "clang-15", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/clang-15_15.0.7-14build3_amd64.deb", "octets": 81034, "sha256": "d7c0987187f9c3d782019c25b46fd93917daade274ca1b3cadf4dcc464daf1da" },
+  { "nom": "lld-15", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/lld-15_15.0.7-14build3_amd64.deb", "octets": 1329598, "sha256": "963d3efb34d32d08161a9e0cd2f1d279464bbf130f6093cc5be295e73798527e" },
+  { "nom": "llvm-15", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/llvm-15_15.0.7-14build3_amd64.deb", "octets": 13365094, "sha256": "0e5a8a1fc3cf9b21a0b262d39d53dd411c72e5df400a54787cde53210591bf70" },
+  { "nom": "llvm-15-linker-tools", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/llvm-15-linker-tools_15.0.7-14build3_amd64.deb", "octets": 1373274, "sha256": "4b4ad65e9ea481c4ddd679a42d3deddcf98db66951d0b9f0155e4aa373403491" },
+  { "nom": "libllvm15t64", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/libllvm15t64_15.0.7-14build3_amd64.deb", "octets": 25497846, "sha256": "a486f3bdd974133edb049b5f3396f9e75cf7894b9e91008407bec9885a2f33d9" },
+  { "nom": "libclang-cpp15t64", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/libclang-cpp15t64_15.0.7-14build3_amd64.deb", "octets": 12621286, "sha256": "f8d97bedcaefa5db1bf4b7ee2fb30fabc27b9cabd80c0fc3cd56811829023aaa" },
+  { "nom": "libclang-common-15-dev", "version": "1:15.0.7-14build3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/l/llvm-toolchain-15/libclang-common-15-dev_15.0.7-14build3_amd64.deb", "octets": 623436, "sha256": "59184ebbb1945cfd07fd839accf2723fa032879de4fab900a87c5e49ae20cfe0" },
+  { "nom": "binaryen", "version": "108-1", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/b/binaryen/binaryen_108-1_amd64.deb", "octets": 3390376, "sha256": "ef81caebd1cc28028cc5a3054cdebf500c3c1c6243438d224dd8c1614ff90644" },
+  { "nom": "node-acorn", "version": "8.8.1+ds+~cs25.17.7-2", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/a/acorn/node-acorn_8.8.1+ds+~cs25.17.7-2_all.deb", "octets": 115084, "sha256": "ffb73a7c78ba03220cd5e6ccdbc764321947a19cad403d0083a913ed54db2d85" },
+  { "nom": "node-xtend", "version": "4.0.2-3", "role": "toile", "depot": "ubuntu", "chemin": "pool/universe/n/node-xtend/node-xtend_4.0.2-3_all.deb", "octets": 3902, "sha256": "a7b7837e53fdb68ede3ab11a1efdf4147da55b64b3a780c897082944c3f06b92" }
+ ]
+}

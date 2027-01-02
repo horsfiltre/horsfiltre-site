@@ -1,0 +1,42 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1.6cm]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{xcolor}
+\usepackage{fontawesome5}
+\usepackage[hidelinks]{hyperref}
+\definecolor{customblue}{RGB}{20,60,120}
+\titleformat{\section}{\Large\bfseries\color{customblue}}{}{0em}{}[\titlerule]
+\titlespacing{\section}{0pt}{10pt}{6pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=2pt}
+\newcommand{\poste}[3]{\textbf{#1} \hfill \textit{#2}\\ #3}
+\newcommand{\puce}{\textcolor{customblue}{\textbullet}}
+\renewcommand{\labelitemi}{\puce}
+\pagestyle{empty}
+\begin{document}
+\begin{center}
+{\Huge \textbf{Camille EXEMPLE}}\\[4pt]
+{\large Développement web, alternance de 24 mois}\\[4pt]
+\faIcon{phone} 00 00 00 00 00 \quad \faIcon{envelope} \href{mailto:camille@example.org}{camille@example.org} \quad \faIcon{github} \href{https://example.org/camille}{example.org/camille} \quad \faIcon{map-marker-alt} Ville inventée
+\end{center}
+\section*{Expériences}
+\poste{Stage, atelier numérique}{avril -- juin}{Entreprise Fictive, Ville inventée}
+\begin{itemize}
+\item Refonte d’une page d’accueil : 3 écrans, 12 retours pris en compte
+\item Tests écrits avant chaque livraison ; temps de chargement divisé par 2
+\end{itemize}
+\poste{Bénévolat, vie associative}{depuis 2 ans}{Association Imaginaire}
+\begin{itemize}
+\item Planning de 20 bénévoles, budget de 1 500 € suivi chaque mois
+\end{itemize}
+\section*{Formation}
+\poste{BUT informatique}{en cours}{IUT de démonstration — où l’œuvre est à cœur}
+\section*{Compétences}
+\begin{itemize}
+\item \textbf{Langages} : JavaScript, Python, SQL
+\item \textbf{Outils} : Git, Linux, \texttt{make}
+\item \textbf{Langues} : français, anglais ($\geq$ B2), « débutante » en italien
+\end{itemize}
+\end{document}

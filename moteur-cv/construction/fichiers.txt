@@ -1,0 +1,311 @@
+# Les fichiers de TeX que le moteur embarque, et eux seuls : un dossier, puis ses fichiers. Tirés des paquets épinglés dans sources.json.
+fonts/enc/dvips/fontawesome5/
+  fa5brands0.enc fa5brands1.enc fa5free0.enc fa5free1.enc fa5free2.enc fa5free3.enc
+fonts/enc/dvips/lm/
+  lm-ec.enc lm-mathit.enc lm-mathsy.enc lm-rm.enc lm-rmsc.enc lm-rmtt.enc lm-ts1.enc
+fonts/map/dvips/fontawesome5/
+  fontawesome5.map
+fonts/tfm/jknappen/ec/
+  ecbi0500.tfm ecbi0600.tfm ecbi0700.tfm ecbi0800.tfm ecbi0900.tfm ecbi1000.tfm ecbi1095.tfm ecbi1200.tfm ecbi1440.tfm ecbi1728.tfm ecbi2074.tfm
+  ecbi2488.tfm ecbi2986.tfm ecbi3583.tfm ecbl0500.tfm ecbl0600.tfm ecbl0700.tfm ecbl0800.tfm ecbl0900.tfm ecbl1000.tfm ecbl1095.tfm ecbl1200.tfm
+  ecbl1440.tfm ecbl1728.tfm ecbl2074.tfm ecbl2488.tfm ecbl2986.tfm ecbl3583.tfm ecbx0500.tfm ecbx0600.tfm ecbx0700.tfm ecbx0800.tfm ecbx0900.tfm
+  ecbx1000.tfm ecbx1095.tfm ecbx1200.tfm ecbx1440.tfm ecbx1728.tfm ecbx2074.tfm ecbx2488.tfm ecbx2986.tfm ecbx3583.tfm eccc0500.tfm eccc0600.tfm
+  eccc0700.tfm eccc0800.tfm eccc0900.tfm eccc1000.tfm eccc1095.tfm eccc1200.tfm eccc1440.tfm eccc1728.tfm eccc2074.tfm eccc2488.tfm eccc2986.tfm
+  eccc3583.tfm ecit0800.tfm ecit0900.tfm ecit1000.tfm ecit1095.tfm ecit1200.tfm ecit1440.tfm ecit1728.tfm ecit2074.tfm ecit2488.tfm ecit2986.tfm
+  ecit3583.tfm ecrb0500.tfm ecrb0600.tfm ecrb0700.tfm ecrb0800.tfm ecrb0900.tfm ecrb1000.tfm ecrb1095.tfm ecrb1200.tfm ecrb1440.tfm ecrb1728.tfm
+  ecrb2074.tfm ecrb2488.tfm ecrb2986.tfm ecrb3583.tfm ecrm0500.tfm ecrm0600.tfm ecrm0700.tfm ecrm0800.tfm ecrm0900.tfm ecrm1000.tfm ecrm1095.tfm
+  ecrm1200.tfm ecrm1440.tfm ecrm1728.tfm ecrm2074.tfm ecrm2488.tfm ecrm2986.tfm ecrm3583.tfm ecsi0500.tfm ecsi0600.tfm ecsi0700.tfm ecsi0800.tfm
+  ecsi0900.tfm ecsi1000.tfm ecsi1095.tfm ecsi1200.tfm ecsi1440.tfm ecsi1728.tfm ecsi2074.tfm ecsi2488.tfm ecsi2986.tfm ecsi3583.tfm ecsl0500.tfm
+  ecsl0600.tfm ecsl0700.tfm ecsl0800.tfm ecsl0900.tfm ecsl1000.tfm ecsl1095.tfm ecsl1200.tfm ecsl1440.tfm ecsl1728.tfm ecsl2074.tfm ecsl2488.tfm
+  ecsl2986.tfm ecsl3583.tfm ecso0500.tfm ecso0600.tfm ecso0700.tfm ecso0800.tfm ecso0900.tfm ecso1000.tfm ecso1095.tfm ecso1200.tfm ecso1440.tfm
+  ecso1728.tfm ecso2074.tfm ecso2488.tfm ecso2986.tfm ecso3583.tfm ecss0500.tfm ecss0600.tfm ecss0700.tfm ecss0800.tfm ecss0900.tfm ecss1000.tfm
+  ecss1095.tfm ecss1200.tfm ecss1440.tfm ecss1728.tfm ecss2074.tfm ecss2488.tfm ecss2986.tfm ecss3583.tfm ecst0800.tfm ecst0900.tfm ecst1000.tfm
+  ecst1095.tfm ecst1200.tfm ecst1440.tfm ecst1728.tfm ecst2074.tfm ecst2488.tfm ecst2986.tfm ecst3583.tfm ecsx0500.tfm ecsx0600.tfm ecsx0700.tfm
+  ecsx0800.tfm ecsx0900.tfm ecsx1000.tfm ecsx1095.tfm ecsx1200.tfm ecsx1440.tfm ecsx1728.tfm ecsx2074.tfm ecsx2488.tfm ecsx2986.tfm ecsx3583.tfm
+  ecti0500.tfm ecti0600.tfm ecti0700.tfm ecti0800.tfm ecti0900.tfm ecti1000.tfm ecti1095.tfm ecti1200.tfm ecti1440.tfm ecti1728.tfm ecti2074.tfm
+  ecti2488.tfm ecti2986.tfm ecti3583.tfm ectt0800.tfm ectt0900.tfm ectt1000.tfm ectt1095.tfm ectt1200.tfm ectt1440.tfm ectt1728.tfm ectt2074.tfm
+  ectt2488.tfm ectt2986.tfm ectt3583.tfm ecvt0800.tfm ecvt0900.tfm ecvt1000.tfm ecvt1095.tfm ecvt1200.tfm ecvt1440.tfm ecvt1728.tfm ecvt2074.tfm
+  ecvt2488.tfm ecvt2986.tfm ecvt3583.tfm ecxc0500.tfm ecxc0600.tfm ecxc0700.tfm ecxc0800.tfm ecxc0900.tfm ecxc1000.tfm ecxc1095.tfm ecxc1200.tfm
+  ecxc1440.tfm ecxc1728.tfm ecxc2074.tfm ecxc2488.tfm ecxc2986.tfm ecxc3583.tfm tcbi0500.tfm tcbi0600.tfm tcbi0700.tfm tcbi0800.tfm tcbi0900.tfm
+  tcbi1000.tfm tcbi1095.tfm tcbi1200.tfm tcbi1440.tfm tcbi1728.tfm tcbi2074.tfm tcbi2488.tfm tcbi2986.tfm tcbi3583.tfm tcbl0500.tfm tcbl0600.tfm
+  tcbl0700.tfm tcbl0800.tfm tcbl0900.tfm tcbl1000.tfm tcbl1095.tfm tcbl1200.tfm tcbl1440.tfm tcbl1728.tfm tcbl2074.tfm tcbl2488.tfm tcbl2986.tfm
+  tcbl3583.tfm tcbx0500.tfm tcbx0600.tfm tcbx0700.tfm tcbx0800.tfm tcbx0900.tfm tcbx1000.tfm tcbx1095.tfm tcbx1200.tfm tcbx1440.tfm tcbx1728.tfm
+  tcbx2074.tfm tcbx2488.tfm tcbx2986.tfm tcbx3583.tfm tcit0800.tfm tcit0900.tfm tcit1000.tfm tcit1095.tfm tcit1200.tfm tcit1440.tfm tcit1728.tfm
+  tcit2074.tfm tcit2488.tfm tcit2986.tfm tcit3583.tfm tcrb0500.tfm tcrb0600.tfm tcrb0700.tfm tcrb0800.tfm tcrb0900.tfm tcrb1000.tfm tcrb1095.tfm
+  tcrb1200.tfm tcrb1440.tfm tcrb1728.tfm tcrb2074.tfm tcrb2488.tfm tcrb2986.tfm tcrb3583.tfm tcrm0500.tfm tcrm0600.tfm tcrm0700.tfm tcrm0800.tfm
+  tcrm0900.tfm tcrm1000.tfm tcrm1095.tfm tcrm1200.tfm tcrm1440.tfm tcrm1728.tfm tcrm2074.tfm tcrm2488.tfm tcrm2986.tfm tcrm3583.tfm tcsi0500.tfm
+  tcsi0600.tfm tcsi0700.tfm tcsi0800.tfm tcsi0900.tfm tcsi1000.tfm tcsi1095.tfm tcsi1200.tfm tcsi1440.tfm tcsi1728.tfm tcsi2074.tfm tcsi2488.tfm
+  tcsi2986.tfm tcsi3583.tfm tcsl0500.tfm tcsl0600.tfm tcsl0700.tfm tcsl0800.tfm tcsl0900.tfm tcsl1000.tfm tcsl1095.tfm tcsl1200.tfm tcsl1440.tfm
+  tcsl1728.tfm tcsl2074.tfm tcsl2488.tfm tcsl2986.tfm tcsl3583.tfm tcso0500.tfm tcso0600.tfm tcso0700.tfm tcso0800.tfm tcso0900.tfm tcso1000.tfm
+  tcso1095.tfm tcso1200.tfm tcso1440.tfm tcso1728.tfm tcso2074.tfm tcso2488.tfm tcso2986.tfm tcso3583.tfm tcss0500.tfm tcss0600.tfm tcss0700.tfm
+  tcss0800.tfm tcss0900.tfm tcss1000.tfm tcss1095.tfm tcss1200.tfm tcss1440.tfm tcss1728.tfm tcss2074.tfm tcss2488.tfm tcss2986.tfm tcss3583.tfm
+  tcst0800.tfm tcst0900.tfm tcst1000.tfm tcst1095.tfm tcst1200.tfm tcst1440.tfm tcst1728.tfm tcst2074.tfm tcst2488.tfm tcst2986.tfm tcst3583.tfm
+  tcsx0500.tfm tcsx0600.tfm tcsx0700.tfm tcsx0800.tfm tcsx0900.tfm tcsx1000.tfm tcsx1095.tfm tcsx1200.tfm tcsx1440.tfm tcsx1728.tfm tcsx2074.tfm
+  tcsx2488.tfm tcsx2986.tfm tcsx3583.tfm tcti0500.tfm tcti0600.tfm tcti0700.tfm tcti0800.tfm tcti0900.tfm tcti1000.tfm tcti1095.tfm tcti1200.tfm
+  tcti1440.tfm tcti1728.tfm tcti2074.tfm tcti2488.tfm tcti2986.tfm tcti3583.tfm tctt0800.tfm tctt0900.tfm tctt1000.tfm tctt1095.tfm tctt1200.tfm
+  tctt1440.tfm tctt1728.tfm tctt2074.tfm tctt2488.tfm tctt2986.tfm tctt3583.tfm tcvt0800.tfm tcvt0900.tfm tcvt1000.tfm tcvt1095.tfm tcvt1200.tfm
+  tcvt1440.tfm tcvt1728.tfm tcvt2074.tfm tcvt2488.tfm tcvt2986.tfm tcvt3583.tfm
+fonts/tfm/public/cm/
+  cmb10.tfm cmbsy10.tfm cmbx10.tfm cmbx12.tfm cmbx5.tfm cmbx6.tfm cmbx7.tfm cmbx8.tfm cmbx9.tfm cmbxsl10.tfm cmbxti10.tfm cmcsc10.tfm cmdunh10.tfm
+  cmex10.tfm cmff10.tfm cmfi10.tfm cmfib8.tfm cminch.tfm cmitt10.tfm cmmi10.tfm cmmi12.tfm cmmi5.tfm cmmi6.tfm cmmi7.tfm cmmi8.tfm cmmi9.tfm cmmib10.tfm
+  cmr10.tfm cmr12.tfm cmr17.tfm cmr5.tfm cmr6.tfm cmr7.tfm cmr8.tfm cmr9.tfm cmsl10.tfm cmsl12.tfm cmsl8.tfm cmsl9.tfm cmsltt10.tfm cmss10.tfm
+  cmss12.tfm cmss17.tfm cmss8.tfm cmss9.tfm cmssbx10.tfm cmssdc10.tfm cmssi10.tfm cmssi12.tfm cmssi17.tfm cmssi8.tfm cmssi9.tfm cmssq8.tfm cmssqi8.tfm
+  cmsy10.tfm cmsy5.tfm cmsy6.tfm cmsy7.tfm cmsy8.tfm cmsy9.tfm cmtcsc10.tfm cmtex10.tfm cmtex8.tfm cmtex9.tfm cmti10.tfm cmti12.tfm cmti7.tfm cmti8.tfm
+  cmti9.tfm cmtt10.tfm cmtt12.tfm cmtt8.tfm cmtt9.tfm cmu10.tfm cmvtt10.tfm
+fonts/tfm/public/fontawesome5/
+  fa5brands0.tfm fa5brands1.tfm fa5free0regular.tfm fa5free0solid.tfm fa5free1regular.tfm fa5free1solid.tfm fa5free2regular.tfm fa5free2solid.tfm
+  fa5free3regular.tfm fa5free3solid.tfm
+fonts/tfm/public/lm/
+  ec-lmb10.tfm ec-lmbo10.tfm ec-lmbx10.tfm ec-lmbx12.tfm ec-lmbx5.tfm ec-lmbx6.tfm ec-lmbx7.tfm ec-lmbx8.tfm ec-lmbx9.tfm ec-lmbxi10.tfm ec-lmbxo10.tfm
+  ec-lmcsc10.tfm ec-lmcsco10.tfm ec-lmdunh10.tfm ec-lmduno10.tfm ec-lmr10.tfm ec-lmr12.tfm ec-lmr17.tfm ec-lmr5.tfm ec-lmr6.tfm ec-lmr7.tfm ec-lmr8.tfm
+  ec-lmr9.tfm ec-lmri10.tfm ec-lmri12.tfm ec-lmri7.tfm ec-lmri8.tfm ec-lmri9.tfm ec-lmro10.tfm ec-lmro12.tfm ec-lmro17.tfm ec-lmro8.tfm ec-lmro9.tfm
+  ec-lmss10.tfm ec-lmss12.tfm ec-lmss17.tfm ec-lmss8.tfm ec-lmss9.tfm ec-lmssbo10.tfm ec-lmssbx10.tfm ec-lmssdc10.tfm ec-lmssdo10.tfm ec-lmsso10.tfm
+  ec-lmsso12.tfm ec-lmsso17.tfm ec-lmsso8.tfm ec-lmsso9.tfm ec-lmssq8.tfm ec-lmssqbo8.tfm ec-lmssqbx8.tfm ec-lmssqo8.tfm ec-lmtcsc10.tfm ec-lmtcso10.tfm
+  ec-lmtk10.tfm ec-lmtko10.tfm ec-lmtl10.tfm ec-lmtlc10.tfm ec-lmtlco10.tfm ec-lmtlo10.tfm ec-lmtt10.tfm ec-lmtt12.tfm ec-lmtt8.tfm ec-lmtt9.tfm
+  ec-lmtti10.tfm ec-lmtto10.tfm ec-lmu10.tfm ec-lmvtk10.tfm ec-lmvtko10.tfm ec-lmvtl10.tfm ec-lmvtlo10.tfm ec-lmvtt10.tfm ec-lmvtto10.tfm lmbsy10.tfm
+  lmbsy5.tfm lmbsy7.tfm lmex10.tfm lmmi10.tfm lmmi12.tfm lmmi5.tfm lmmi6.tfm lmmi7.tfm lmmi8.tfm lmmi9.tfm lmmib10.tfm lmmib5.tfm lmmib7.tfm lmsy10.tfm
+  lmsy5.tfm lmsy6.tfm lmsy7.tfm lmsy8.tfm lmsy9.tfm rm-lmb10.tfm rm-lmbo10.tfm rm-lmbx10.tfm rm-lmbx12.tfm rm-lmbx5.tfm rm-lmbx6.tfm rm-lmbx7.tfm
+  rm-lmbx8.tfm rm-lmbx9.tfm rm-lmbxi10.tfm rm-lmbxo10.tfm rm-lmcsc10.tfm rm-lmcsco10.tfm rm-lmdunh10.tfm rm-lmduno10.tfm rm-lmr10.tfm rm-lmr12.tfm
+  rm-lmr17.tfm rm-lmr5.tfm rm-lmr6.tfm rm-lmr7.tfm rm-lmr8.tfm rm-lmr9.tfm rm-lmri10.tfm rm-lmri12.tfm rm-lmri7.tfm rm-lmri8.tfm rm-lmri9.tfm
+  rm-lmro10.tfm rm-lmro12.tfm rm-lmro17.tfm rm-lmro8.tfm rm-lmro9.tfm rm-lmss10.tfm rm-lmss12.tfm rm-lmss17.tfm rm-lmss8.tfm rm-lmss9.tfm
+  rm-lmssbo10.tfm rm-lmssbx10.tfm rm-lmssdc10.tfm rm-lmssdo10.tfm rm-lmsso10.tfm rm-lmsso12.tfm rm-lmsso17.tfm rm-lmsso8.tfm rm-lmsso9.tfm rm-lmssq8.tfm
+  rm-lmssqbo8.tfm rm-lmssqbx8.tfm rm-lmssqo8.tfm rm-lmtcsc10.tfm rm-lmtcso10.tfm rm-lmtk10.tfm rm-lmtko10.tfm rm-lmtl10.tfm rm-lmtlc10.tfm
+  rm-lmtlco10.tfm rm-lmtlo10.tfm rm-lmtt10.tfm rm-lmtt12.tfm rm-lmtt8.tfm rm-lmtt9.tfm rm-lmtti10.tfm rm-lmtto10.tfm rm-lmu10.tfm rm-lmvtk10.tfm
+  rm-lmvtko10.tfm rm-lmvtl10.tfm rm-lmvtlo10.tfm rm-lmvtt10.tfm rm-lmvtto10.tfm ts1-lmb10.tfm ts1-lmbo10.tfm ts1-lmbx10.tfm ts1-lmbx12.tfm ts1-lmbx5.tfm
+  ts1-lmbx6.tfm ts1-lmbx7.tfm ts1-lmbx8.tfm ts1-lmbx9.tfm ts1-lmbxi10.tfm ts1-lmbxo10.tfm ts1-lmcsc10.tfm ts1-lmcsco10.tfm ts1-lmdunh10.tfm
+  ts1-lmduno10.tfm ts1-lmr10.tfm ts1-lmr12.tfm ts1-lmr17.tfm ts1-lmr5.tfm ts1-lmr6.tfm ts1-lmr7.tfm ts1-lmr8.tfm ts1-lmr9.tfm ts1-lmri10.tfm
+  ts1-lmri12.tfm ts1-lmri7.tfm ts1-lmri8.tfm ts1-lmri9.tfm ts1-lmro10.tfm ts1-lmro12.tfm ts1-lmro17.tfm ts1-lmro8.tfm ts1-lmro9.tfm ts1-lmss10.tfm
+  ts1-lmss12.tfm ts1-lmss17.tfm ts1-lmss8.tfm ts1-lmss9.tfm ts1-lmssbo10.tfm ts1-lmssbx10.tfm ts1-lmssdc10.tfm ts1-lmssdo10.tfm ts1-lmsso10.tfm
+  ts1-lmsso12.tfm ts1-lmsso17.tfm ts1-lmsso8.tfm ts1-lmsso9.tfm ts1-lmssq8.tfm ts1-lmssqbo8.tfm ts1-lmssqbx8.tfm ts1-lmssqo8.tfm ts1-lmtcsc10.tfm
+  ts1-lmtcso10.tfm ts1-lmtk10.tfm ts1-lmtko10.tfm ts1-lmtl10.tfm ts1-lmtlc10.tfm ts1-lmtlco10.tfm ts1-lmtlo10.tfm ts1-lmtt10.tfm ts1-lmtt12.tfm
+  ts1-lmtt8.tfm ts1-lmtt9.tfm ts1-lmtti10.tfm ts1-lmtto10.tfm ts1-lmu10.tfm ts1-lmvtk10.tfm ts1-lmvtko10.tfm ts1-lmvtl10.tfm ts1-lmvtlo10.tfm
+  ts1-lmvtt10.tfm ts1-lmvtto10.tfm
+fonts/type1/public/amsfonts/cm/
+  cmb10.pfb cmbsy10.pfb cmbx10.pfb cmbx12.pfb cmbx5.pfb cmbx6.pfb cmbx7.pfb cmbx8.pfb cmbx9.pfb cmbxsl10.pfb cmbxti10.pfb cmcsc10.pfb cmdunh10.pfb
+  cmex10.pfb cmff10.pfb cmfi10.pfb cmfib8.pfb cminch.pfb cmitt10.pfb cmmi10.pfb cmmi12.pfb cmmi5.pfb cmmi6.pfb cmmi7.pfb cmmi8.pfb cmmi9.pfb cmmib10.pfb
+  cmr10.pfb cmr12.pfb cmr17.pfb cmr5.pfb cmr6.pfb cmr7.pfb cmr8.pfb cmr9.pfb cmsl10.pfb cmsl12.pfb cmsl8.pfb cmsl9.pfb cmsltt10.pfb cmss10.pfb
+  cmss12.pfb cmss17.pfb cmss8.pfb cmss9.pfb cmssbx10.pfb cmssdc10.pfb cmssi10.pfb cmssi12.pfb cmssi17.pfb cmssi8.pfb cmssi9.pfb cmssq8.pfb cmssqi8.pfb
+  cmsy10.pfb cmsy5.pfb cmsy6.pfb cmsy7.pfb cmsy8.pfb cmsy9.pfb cmtcsc10.pfb cmtex10.pfb cmtex8.pfb cmtex9.pfb cmti10.pfb cmti12.pfb cmti7.pfb cmti8.pfb
+  cmti9.pfb cmtt10.pfb cmtt12.pfb cmtt8.pfb cmtt9.pfb cmu10.pfb cmvtt10.pfb
+fonts/type1/public/fontawesome5/
+  FontAwesome5Brands-Regular.pfb FontAwesome5Free-Regular.pfb FontAwesome5Free-Solid.pfb
+fonts/type1/public/lm/
+  lmb10.pfb lmbo10.pfb lmbsy10.pfb lmbsy5.pfb lmbsy7.pfb lmbx10.pfb lmbx12.pfb lmbx5.pfb lmbx6.pfb lmbx7.pfb lmbx8.pfb lmbx9.pfb lmbxi10.pfb lmbxo10.pfb
+  lmcsc10.pfb lmcsco10.pfb lmdunh10.pfb lmduno10.pfb lmex10.pfb lmmi10.pfb lmmi12.pfb lmmi5.pfb lmmi6.pfb lmmi7.pfb lmmi8.pfb lmmi9.pfb lmmib10.pfb
+  lmmib5.pfb lmmib7.pfb lmr10.pfb lmr12.pfb lmr17.pfb lmr5.pfb lmr6.pfb lmr7.pfb lmr8.pfb lmr9.pfb lmri10.pfb lmri12.pfb lmri7.pfb lmri8.pfb lmri9.pfb
+  lmro10.pfb lmro12.pfb lmro17.pfb lmro8.pfb lmro9.pfb lmss10.pfb lmss12.pfb lmss17.pfb lmss8.pfb lmss9.pfb lmssbo10.pfb lmssbx10.pfb lmssdc10.pfb
+  lmssdo10.pfb lmsso10.pfb lmsso12.pfb lmsso17.pfb lmsso8.pfb lmsso9.pfb lmssq8.pfb lmssqbo8.pfb lmssqbx8.pfb lmssqo8.pfb lmsy10.pfb lmsy5.pfb lmsy6.pfb
+  lmsy7.pfb lmsy8.pfb lmsy9.pfb lmtcsc10.pfb lmtcso10.pfb lmtk10.pfb lmtko10.pfb lmtl10.pfb lmtlc10.pfb lmtlco10.pfb lmtlo10.pfb lmtt10.pfb lmtt12.pfb
+  lmtt8.pfb lmtt9.pfb lmtti10.pfb lmtto10.pfb lmu10.pfb lmvtk10.pfb lmvtko10.pfb lmvtl10.pfb lmvtlo10.pfb lmvtt10.pfb lmvtto10.pfb
+tex/generic/babel/
+  UKenglish.sty USenglish.sty afrikaans.sty albanian.sty american.sty austrian.sty babel-bidi-basic-r.lua babel-bidi-basic.lua babel-ca-buddhist.tex
+  babel-ca-chinese.tex babel-ca-coptic.tex babel-ca-ethiopic.tex babel-ca-hebrew.tex babel-ca-islamic.tex babel-ca-persian.tex babel-data-bidi.lua
+  babel-data-cjk.lua babel-transforms.lua babel.def babel.sty bahasa.sty bahasam.sty basque.sty blplain.tex bplain.tex breton.sty british.sty
+  bulgarian.sty catalan.sty croatian.sty czech.sty danish.sty dutch.sty english.sty esperanto.sty estonian.sty finnish.sty francais.sty galician.sty
+  germanb.sty greek.sty hebrew.sty hyphen.cfg icelandic.sty interlingua.sty irish.sty italian.sty latin.sty lsorbian.sty luababel.def magyar.sty
+  naustrian.sty ngermanb.sty nil.ldf norsk.sty plain.def polish.sty portuges.sty romanian.sty russianb.sty samin.sty scottish.sty serbian.sty slovak.sty
+  slovene.sty spanish.sty swedish.sty switch.def turkish.sty txtbabel.def ukraineb.sty usorbian.sty welsh.sty xebabel.def
+tex/generic/babel-english/
+  UKenglish.ldf USenglish.ldf american.ldf australian.ldf british.ldf canadian.ldf english.ldf newzealand.ldf
+tex/generic/babel-french/
+  acadian.ldf canadien.ldf francais.ldf french.ldf frenchb.ldf frenchb.lua
+tex/generic/babel/locale/en/
+  babel-american.tex babel-americanenglish.tex babel-australian.tex babel-australianenglish.tex babel-british.tex babel-britishenglish.tex
+  babel-canadian.tex babel-canadianenglish.tex babel-en-AU.ini babel-en-CA.ini babel-en-GB.ini babel-en-NZ.ini babel-en-US.ini babel-en.ini
+  babel-english-au.tex babel-english-australia.tex babel-english-ca.tex babel-english-canada.tex babel-english-gb.tex babel-english-newzealand.tex
+  babel-english-nz.tex babel-english-unitedkingdom.tex babel-english-unitedstates.tex babel-english-us.tex babel-english.tex babel-newzealand.tex
+  babel-ukenglish.tex babel-usenglish.tex
+tex/generic/babel/locale/fr/
+  babel-acadian.tex babel-canadianfrench.tex babel-fr-BE.ini babel-fr-CA.ini babel-fr-CH.ini babel-fr-LU.ini babel-fr-x-acadian.ini babel-fr.ini
+  babel-french-be.tex babel-french-belgium.tex babel-french-ca.tex babel-french-canada.tex babel-french-ch.tex babel-french-lu.tex
+  babel-french-luxembourg.tex babel-french-switzerland.tex babel-french.tex babel-swissfrench.tex
+tex/generic/bigintcalc/
+  bigintcalc.sty
+tex/generic/bitset/
+  bitset.sty
+tex/generic/etexcmds/
+  etexcmds.sty
+tex/generic/gettitlestring/
+  gettitlestring.sty
+tex/generic/iftex/
+  ifetex.sty ifluatex.sty ifpdf.sty iftex.sty ifvtex.sty ifxetex.sty
+tex/generic/infwarerr/
+  infwarerr.sty
+tex/generic/intcalc/
+  intcalc.sty
+tex/generic/kvdefinekeys/
+  kvdefinekeys.sty
+tex/generic/ltxcmds/
+  ltxcmds.sty
+tex/generic/pdfescape/
+  pdfescape.sty
+tex/generic/pdftexcmds/
+  pdftexcmds.lua pdftexcmds.sty
+tex/generic/pgf/
+  pgf.revision.tex
+tex/generic/pgf/basiclayer/
+  pgfcore.code.tex pgfcorearrows.code.tex pgfcoreexternal.code.tex pgfcoregraphicstate.code.tex pgfcoreimage.code.tex pgfcorelayers.code.tex
+  pgfcoreobjects.code.tex pgfcorepathconstruct.code.tex pgfcorepathprocessing.code.tex pgfcorepathusage.code.tex pgfcorepatterns.code.tex
+  pgfcorepoints.code.tex pgfcorequick.code.tex pgfcorerdf.code.tex pgfcorescopes.code.tex pgfcoreshade.code.tex pgfcoretransformations.code.tex
+  pgfcoretransparency.code.tex
+tex/generic/pgf/frontendlayer/tikz/
+  tikz.code.tex
+tex/generic/pgf/frontendlayer/tikz/libraries/
+  tikzexternalshared.code.tex tikzlibrary3d.code.tex tikzlibraryangles.code.tex tikzlibraryanimations.code.tex tikzlibraryarrows.code.tex
+  tikzlibraryautomata.code.tex tikzlibrarybabel.code.tex tikzlibrarybackgrounds.code.tex tikzlibrarybending.code.tex tikzlibrarycalc.code.tex
+  tikzlibrarycalendar.code.tex tikzlibrarychains.code.tex tikzlibrarydecorations.code.tex tikzlibrarydecorations.footprints.code.tex
+  tikzlibrarydecorations.fractals.code.tex tikzlibrarydecorations.markings.code.tex tikzlibrarydecorations.pathmorphing.code.tex
+  tikzlibrarydecorations.pathreplacing.code.tex tikzlibrarydecorations.shapes.code.tex tikzlibrarydecorations.text.code.tex tikzlibraryer.code.tex
+  tikzlibraryfadings.code.tex tikzlibraryfit.code.tex tikzlibraryfixedpointarithmetic.code.tex tikzlibraryfolding.code.tex tikzlibraryfpu.code.tex
+  tikzlibraryintersections.code.tex tikzlibrarylindenmayersystems.code.tex tikzlibrarymath.code.tex tikzlibrarymatrix.code.tex
+  tikzlibrarymindmap.code.tex tikzlibrarypatterns.code.tex tikzlibrarypatterns.meta.code.tex tikzlibraryperspective.code.tex tikzlibrarypetri.code.tex
+  tikzlibraryplothandlers.code.tex tikzlibraryplotmarks.code.tex tikzlibrarypositioning.code.tex tikzlibraryquotes.code.tex tikzlibraryrdf.code.tex
+  tikzlibraryscopes.code.tex tikzlibraryshadings.code.tex tikzlibraryshadows.code.tex tikzlibraryshapes.arrows.code.tex
+  tikzlibraryshapes.callouts.code.tex tikzlibraryshapes.code.tex tikzlibraryshapes.gates.logic.IEC.code.tex tikzlibraryshapes.gates.logic.US.code.tex
+  tikzlibraryshapes.geometric.code.tex tikzlibraryshapes.misc.code.tex tikzlibraryshapes.multipart.code.tex tikzlibraryshapes.symbols.code.tex
+  tikzlibrarysnakes.code.tex tikzlibraryspy.code.tex tikzlibrarysvg.path.code.tex tikzlibrarythrough.code.tex tikzlibrarytopaths.code.tex
+  tikzlibrarytrees.code.tex tikzlibraryturtle.code.tex tikzlibraryviews.code.tex
+tex/generic/pgf/libraries/
+  pgflibraryarrows.code.tex pgflibraryarrows.meta.code.tex pgflibraryarrows.spaced.code.tex pgflibrarycurvilinear.code.tex pgflibraryfadings.code.tex
+  pgflibraryfixedpointarithmetic.code.tex pgflibraryfpu.code.tex pgflibraryintersections.code.tex pgflibrarylindenmayersystems.code.tex
+  pgflibrarypatterns.code.tex pgflibrarypatterns.meta.code.tex pgflibraryplothandlers.code.tex pgflibraryplotmarks.code.tex pgflibraryprofiler.code.tex
+  pgflibraryshadings.code.tex pgflibrarysnakes.code.tex pgflibrarysvg.path.code.tex pgflibrarytimelines.code.tex
+tex/generic/pgf/math/
+  pgfint.code.tex pgfmath.code.tex pgfmathcalc.code.tex pgfmathfloat.code.tex pgfmathfunctions.base.code.tex pgfmathfunctions.basic.code.tex
+  pgfmathfunctions.code.tex pgfmathfunctions.comparison.code.tex pgfmathfunctions.integerarithmetics.code.tex pgfmathfunctions.misc.code.tex
+  pgfmathfunctions.random.code.tex pgfmathfunctions.round.code.tex pgfmathfunctions.trigonometric.code.tex pgfmathode.code.tex pgfmathparser.code.tex
+  pgfmathutil.code.tex
+tex/generic/pgf/modules/
+  pgfmoduleanimations.code.tex pgfmodulebending.code.tex pgfmoduledatavisualization.code.tex pgfmoduledecorations.code.tex pgfmodulematrix.code.tex
+  pgfmodulenonlineartransformations.code.tex pgfmoduleoo.code.tex pgfmoduleparser.code.tex pgfmoduleplot.code.tex pgfmoduleshapes.code.tex
+  pgfmodulesnakes.code.tex pgfmodulesorting.code.tex
+tex/generic/pgf/systemlayer/
+  pgf.cfg pgfsys-common-pdf-via-dvi.def pgfsys-common-pdf.def pgfsys-common-postscript.def pgfsys-common-svg.def pgfsys-dvi.def pgfsys-dvipdfm.def
+  pgfsys-dvipdfmx.def pgfsys-dvips.def pgfsys-dvisvgm.def pgfsys-dvisvgm4ht.def pgfsys-luatex.def pgfsys-pdftex.def pgfsys-tex4ht.def
+  pgfsys-textures.def pgfsys-vtex.def pgfsys-xetex.def pgfsys.code.tex pgfsysanimations.code.tex pgfsysprotocol.code.tex pgfsyssoftpath.code.tex
+tex/generic/pgf/utilities/
+  pgfcalendar.code.tex pgfexternal.tex pgfexternalwithdepth.tex pgffor.code.tex pgfkeys.code.tex pgfkeyslibraryfiltered.code.tex pgfrcs.code.tex
+  pgfutil-common-lists.tex pgfutil-common.tex pgfutil-context.def pgfutil-latex.def pgfutil-plain.def
+tex/generic/uniquecounter/
+  uniquecounter.sty
+tex/latex/auxhook/
+  auxhook.sty
+tex/latex/base/
+  alltt.sty ansinew.def applemac.def article.cls article.sty ascii.def atbegshi-ltx.sty atveryend-ltx.sty bezier.sty bk10.clo bk11.clo bk12.clo book.cls
+  book.sty cp1250.def cp1252.def cp1257.def cp437.def cp437de.def cp850.def cp852.def cp858.def cp865.def decmulti.def doc-2016-02-15.sty
+  doc-2021-06-01.sty doc.sty docstrip.tex exscale.sty fix-cm.sty fixltx2e.sty flafter.sty fleqn.clo fleqn.sty fltrace.sty fontenc.sty fontmath.cfg
+  fontmath.ltx fonttext.cfg fonttext.ltx graphpap.sty hyphen.ltx idx.tex ifthen.sty inputenc.sty lablst.tex latex.ltx latex209.def latexrelease.sty
+  latexsym.sty latin1.def latin10.def latin2.def latin3.def latin4.def latin5.def latin9.def lcyenc.dfu leqno.clo leqno.sty letter.cls letter.sty
+  lppl.tex ltluatex.lua ltluatex.tex ltnews.cls ltxcheck.tex ltxdoc.cfg ltxdoc.cls ltxguide.cls ly1enc.dfu macce.def makeidx.sty minimal.cls
+  newlfont.sty next.def nfssfont.tex oldlfont.sty omlcmm.fd omlcmr.fd omlenc.def omllcmm.fd omscmr.fd omscmsy.fd omsenc.def omsenc.dfu omslcmsy.fd
+  omxcmex.fd omxlcmex.fd openbib.sty ot1cmdh.fd ot1cmfib.fd ot1cmfr.fd ot1cmr.fd ot1cmss.fd ot1cmtt.fd ot1cmvtt.fd ot1enc.def ot1enc.dfu ot1lcmss.fd
+  ot1lcmtt.fd ot2enc.dfu ot4enc.def preload.cfg preload.ltx proc.cls proc.sty report.cls report.sty sample2e.tex sfonts.def shortvrb.sty showidx.sty
+  size10.clo size11.clo size12.clo slides.cls slides.def slides.sty small2e.tex source2edoc.cls structuredlog.sty syntonly.sty t1cmdh.fd t1cmfib.fd
+  t1cmfr.fd t1cmr.fd t1cmss.fd t1cmtt.fd t1cmvtt.fd t1enc.def t1enc.dfu t1enc.sty t1lcmss.fd t1lcmtt.fd t2aenc.dfu t2benc.dfu t2cenc.dfu testpage.tex
+  texsys.cfg textcomp-2018-08-11.sty textcomp.sty tracefnt.sty ts1cmr.fd ts1cmss.fd ts1cmtt.fd ts1cmvtt.fd ts1enc.def ts1enc.dfu tuenc.def tulmdh.fd
+  tulmr.fd tulmss.fd tulmssq.fd tulmtt.fd tulmvtt.fd ucmr.fd ucmss.fd ucmtt.fd ulasy.fd ullasy.fd utf8-2018.def utf8.def utf8enc.dfu x2enc.dfu
+tex/latex/booktabs/
+  booktabs.sty
+tex/latex/carlisle/
+  dotlessj.sty ltxtable.sty plain.sty remreset.sty scalefnt.sty slashed.sty
+tex/latex/cmap/
+  cmap.sty lae.cmap lfe.cmap lgr.cmap ot1.cmap ot1tt.cmap ot6.cmap t1.cmap t2a.cmap t2b.cmap t2c.cmap t5.cmap
+tex/latex/colortbl/
+  colortbl.sty
+tex/latex/enumitem/
+  enumitem.sty
+tex/latex/etoolbox/
+  etoolbox.def etoolbox.sty
+tex/latex/fancyhdr/
+  extramarks.sty fancyhdr.sty fancyheadings.sty
+tex/latex/fontawesome5/
+  fontawesome5-generic-helper.sty fontawesome5-mapping.def fontawesome5-utex-helper.sty fontawesome5.lua fontawesome5.sty tufontawesomebrands.fd
+  tufontawesomefree.fd tufontawesomepro.fd ufontawesomebrands0.fd ufontawesomebrands1.fd ufontawesomefree0.fd ufontawesomefree1.fd ufontawesomefree2.fd
+  ufontawesomefree3.fd
+tex/latex/geometry/
+  geometry.sty
+tex/latex/graphics/
+  color.sty dvipdf.def dvipsnam.def dvipsone.def dviwin.def emtex.def epsfig.sty graphics-2017-06-25.sty graphics.sty graphicx.sty keyval.sty lscape.sty
+  mathcolor.ltx pctex32.def pctexhp.def pctexps.def pctexwin.def rotating.sty tcidvi.def trig.sty truetex.def
+tex/latex/graphics-cfg/
+  color.cfg graphics.cfg
+tex/latex/graphics-def/
+  dvipdfmx.def dvips.def dvisvgm.def luatex.def pdftex.def xetex.def
+tex/latex/hycolor/
+  hycolor.sty xcolor-patch.sty
+tex/latex/hyperref/
+  backref.sty hdvipdfm.def hdvips.def hdvipson.def hdviwind.def hluatex.def hpdftex.def htex4ht.cfg htex4ht.def htexture.def hvtex.def hvtexhtm.def
+  hvtexmrk.def hxetex.def hyperref-patches.sty hyperref.sty hypertex.def minitoc-hyper.sty nameref.sty nohyperref.sty ntheorem-hyper.sty pd1enc.def
+  pdfmark.def psdextra.def puarenc.def puenc-extra.def puenc.def puvnenc.def xr-hyper.sty
+tex/latex/kvoptions/
+  kvoptions-patch.sty kvoptions.sty
+tex/latex/kvsetkeys/
+  kvsetkeys.sty
+tex/latex/l3backend/
+  l3backend-dvipdfmx.def l3backend-dvips.def l3backend-dvisvgm.def l3backend-luatex.def l3backend-luatex.lua l3backend-pdftex.def l3backend-xetex.def
+tex/latex/l3kernel/
+  expl3-code.tex expl3-generic.tex expl3.ltx expl3.lua expl3.sty l3debug.def l3doc.cls l3docstrip.tex l3str-enc-iso88591.def l3str-enc-iso885910.def
+  l3str-enc-iso885911.def l3str-enc-iso885913.def l3str-enc-iso885914.def l3str-enc-iso885915.def l3str-enc-iso885916.def l3str-enc-iso88592.def
+  l3str-enc-iso88593.def l3str-enc-iso88594.def l3str-enc-iso88595.def l3str-enc-iso88596.def l3str-enc-iso88597.def l3str-enc-iso88598.def
+  l3str-enc-iso88599.def
+tex/latex/l3packages/l3keys2e/
+  l3keys2e.sty
+tex/latex/l3packages/xparse/
+  xparse-2018-04-12.sty xparse-2020-10-01.sty xparse-generic.tex xparse.ltx xparse.sty
+tex/latex/lm/
+  il2lmdh.fd il2lmr.fd il2lmss.fd il2lmssq.fd il2lmtt.fd il2lmvtt.fd l7xlmdh.fd l7xlmr.fd l7xlmss.fd l7xlmssq.fd l7xlmtt.fd l7xlmvtt.fd lmodern.sty
+  ly1lmdh.fd ly1lmr.fd ly1lmss.fd ly1lmssq.fd ly1lmtt.fd ly1lmvtt.fd omllmm.fd omllmr.fd omslmr.fd omslmsy.fd omxlmex.fd ot1lmdh.fd ot1lmr.fd ot1lmss.fd
+  ot1lmssq.fd ot1lmtt.fd ot1lmvtt.fd ot4lmdh.fd ot4lmr.fd ot4lmss.fd ot4lmssq.fd ot4lmtt.fd ot4lmvtt.fd qxlmdh.fd qxlmr.fd qxlmss.fd qxlmssq.fd
+  qxlmtt.fd qxlmvtt.fd t1lmdh.fd t1lmr.fd t1lmss.fd t1lmssq.fd t1lmtt.fd t1lmvtt.fd t5lmdh.fd t5lmr.fd t5lmss.fd t5lmssq.fd t5lmtt.fd t5lmvtt.fd
+  ts1lmdh.fd ts1lmr.fd ts1lmss.fd ts1lmssq.fd ts1lmtt.fd ts1lmvtt.fd
+tex/latex/mdframed/
+  ltxmdf.cls md-frame-0.mdf md-frame-1.mdf md-frame-2.mdf md-frame-3.mdf mdframed.sty
+tex/latex/microtype/
+  letterspace.sty microtype-luatex.def microtype-pdftex.def microtype-show.sty microtype-xetex.def microtype.cfg microtype.lua microtype.sty
+  mt-CharisSIL.cfg mt-EBGaramond.cfg mt-LatinModernRoman.cfg mt-NewComputerModern.cfg mt-Palatino.cfg mt-TU-basic.cfg mt-TU-empty.cfg mt-bch.cfg
+  mt-blg.cfg mt-cmr.cfg mt-euf.cfg mt-eur.cfg mt-eus.cfg mt-msa.cfg mt-msb.cfg mt-mvs.cfg mt-pmn.cfg mt-ppl.cfg mt-ptm.cfg mt-ugm.cfg mt-zpeu.cfg
+tex/latex/mmap/
+  lmr-m.cmap lmr.cmap ly1.cmap mmap.sty oml-m.cmap oml.cmap omlbit-m.cmap omlbit.cmap omlmit-m.cmap omlmit.cmap oms-m.cmap oms.cmap omsb-m.cmap
+  omx-m.cmap omx.cmap ot1-m.cmap ot1.cmap ot1rbxit-m.cmap ot1rbxit.cmap ot1rbxn-m.cmap ot1rbxn.cmap ot1rmit-m.cmap ot1rmit.cmap ot1rmn-m.cmap
+  ot1rmn.cmap ot1ssbxn-m.cmap ot1ssbxn.cmap ot1ssmn-m.cmap ot1ssmn.cmap ot1ttmn-m.cmap ot1ttmn.cmap ot1xxx-m.cmap t1-m.cmap t1.cmap ueuf-m.cmap
+  ueufb-m.cmap ulasy-m.cmap ulasy.cmap umsa-m.cmap umsa.cmap umsb-m.cmap umsb.cmap upsy-m.cmap upsy.cmap upzd-m.cmap upzd.cmap
+tex/latex/needspace/
+  needspace.sty
+tex/latex/parskip/
+  parskip-2001-04-09.sty parskip.sty
+tex/latex/pgf/basiclayer/
+  pgf.sty pgfbaseimage.sty pgfbaselayers.sty pgfbasematrix.sty pgfbasepatterns.sty pgfbaseplot.sty pgfbaseshapes.sty pgfbasesnakes.sty pgfcore.sty
+tex/latex/pgf/compatibility/
+  pgfarrows.sty pgfautomata.sty pgfcomp-version-0-65.sty pgfcomp-version-1-18.sty pgfheaps.sty pgflibraryarrows.sty pgflibraryautomata.sty
+  pgflibraryplothandlers.sty pgflibraryplotmarks.sty pgflibraryshapes.sty pgflibrarysnakes.sty pgflibrarytikzbackgrounds.sty pgflibrarytikztrees.sty
+  pgfnodes.sty pgfshade.sty
+tex/latex/pgf/frontendlayer/
+  pgfpict2e.sty tikz.sty
+tex/latex/pgf/math/
+  pgfmath.sty
+tex/latex/pgf/systemlayer/
+  pgfsys.sty
+tex/latex/pgf/utilities/
+  pgfcalendar.sty pgffor.sty pgfkeys.sty pgfpages.sty pgfparser.sty pgfrcs.sty tikzexternal.sty xxcolor.sty
+tex/latex/ragged2e/
+  ragged2e.sty
+tex/latex/refcount/
+  refcount.sty
+tex/latex/rerunfilecheck/
+  rerunfilecheck.sty
+tex/latex/titlesec/
+  titleps.sty titlesec.sty titletoc.sty
+tex/latex/tools/
+  .tex afterpage.sty array-2016-10-06.sty array-2020-02-10.sty array.sty bm.sty calc.sty dcolumn.sty delarray.sty e.tex enumerate.sty fontsmpl.sty
+  fontsmpl.tex ftnright.sty h.tex hhline.sty indentfirst.sty layout.sty longtable-2020-01-07.sty longtable.sty multicol-2017-04-11.sty
+  multicol-2019-10-01.sty multicol.sty q.tex r.tex rawfonts.sty s.tex shellesc.sty showkeys-2014-10-28.sty showkeys.sty somedefs.sty tabularx.sty
+  thb.sty thc.sty thcb.sty theorem.sty thm.sty thmb.sty thp.sty trace.sty varioref-2016-02-16.sty varioref.sty verbatim.sty verbtest.tex x.tex xr.sty
+  xspace.sty
+tex/latex/url/
+  url.sty
+tex/latex/xcolor/
+  svgnam.def x11nam.def xcolor-2022-06-12.sty xcolor.sty
+tex/latex/zref/
+  zref-abspage.sty zref-abspos.sty zref-base.sty zref-counter.sty zref-dotfill.sty zref-env.sty zref-hyperref.sty zref-lastpage.sty zref-marks.sty
+  zref-nextpage.sty zref-pageattr.sty zref-pagelayout.sty zref-perpage.sty zref-runs.sty zref-savepos.sty zref-thepage.sty zref-titleref.sty
+  zref-totpages.sty zref-user.sty zref-xr.sty zref.sty

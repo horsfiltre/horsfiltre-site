@@ -1,0 +1,44 @@
+commit 2c82b120523cb447d08a06afe37b53c767f9744c
+Author: Karl Berry <karl@freefriends.org>
+Date:   Fri Dec 11 23:11:44 2026 +0000
+
+    check .sfd validity
+    
+    git-svn-id: svn://tug.org/texlive/trunk/Build/source@81530 c570f23f-e606-0410-a88d-b1316a301751
+
+diff --git a/texk/web2c/pdftexdir/subfont.c b/texk/web2c/pdftexdir/subfont.c
+index 32dbef7..64cbf3f 100644
+--- a/texk/web2c/pdftexdir/subfont.c
++++ b/texk/web2c/pdftexdir/subfont.c
+@@ -146,21 +146,26 @@ static sfd_entry *read_sfd(char *sfd_name)
+             } else if (*p == 0) /* end of subfont */
+                 break;
+             if (sscanf(p, " %li %n", &i, &n) == 0)
+-                pdftex_fail("invalid token:\n%s", p);
++                pdftex_fail("read_sfd: invalid token:\n%s", p);
+             p += n;
+             if (*p == ':') {    /* offset */
++                if (i < 0 || i > 255)
++                    pdftex_fail("read_sfd: subfont offset index %ld out of range", (long)i);
+                 k = i;
+                 p++;
+             } else if (*p == '_') {     /* range */
+                 if (sscanf(p + 1, " %li %n", &j, &n) == 0)
+-                    pdftex_fail("invalid token:\n%s", p);
+-                if (i > j || k + (j - i) > 255)
+-                    pdftex_fail("invalid range:\n%s", p);
++                    pdftex_fail("read_sfd: invalid token:\n%s", p);
++                if (i > j || k < 0 || k + (j - i) > 255)
++                    pdftex_fail("read_sfd: invalid range:\n%s", p);
+                 while (i <= j)
+                     sf->charcodes[k++] = i++;
+                 p += n + 1;
+-            } else              /* codepoint */
++            } else {            /* codepoint */
++                if (k < 0 || k > 255)
++                    pdftex_fail("read_sfd: subfont charcode index %ld out of range", (long)k);
+                 sf->charcodes[k++] = i;
++            }
+         }
+     }
+     sfd_close();
