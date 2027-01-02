@@ -325,7 +325,7 @@ test('entretien et parcours : préparer, raconter, et les progrès se comptent s
   assert.equal((await m.appel('PUT', '/v1/coulisses/m/entretiens/retour', { id: e.id, ressenti: 'bien', suite: 'semaine', version: e.version }, { cookie })).json.retour.ressenti, 'bien');
   await m.appel('PUT', '/v1/coulisses/m/candidatures/etape', { id: c.id, etape: 'signee', version: c.version }, { cookie });
   const p = (await m.appel('GET', '/v1/coulisses/m/parcours', undefined, { cookie })).json;
-  assert.equal(p.signature.entreprise, 'Atelier Nord'); assert.equal(p.entretiens.length, 1); assert.equal(p.reponses.length, 1); assert.equal(p.acompte, 'a_venir');
+  assert.equal(p.signature.entreprise, 'Atelier Nord'); assert.equal(p.entretiens.length, 1); assert.equal(p.interesses.length, 1); assert.equal(p.acompte, 'a_venir');
 });
 test('messages : un double envoi n’en fait qu’un, et « nouveau » s’éteint une fois lu', async () => {
   const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m/messages`, u = '/v1/coulisses/m/messages';
@@ -597,4 +597,30 @@ test('journaux : ni code de CV, ni message, ni adresse, même quand un module le
   const code = '\\documentclass{article} Lina, 06 00 00 00 00'; const faux: ModuleServeur = { id: 'faux', etat: 'ouvert', routes: { 'GET ': async () => ({ code }), 'POST ': async () => ({ code: 'petit' }) } };
   const m = await monde({ modules: [faux] }); await m.ouvrir(); const cookie = await m.entrer(); await m.appel('GET', '/v1/coulisses/m/faux', undefined, { cookie }); await m.appel('POST', '/v1/coulisses/m/faux', {}, { cookie }); await m.appel('GET', '/v1/coulisses/m/absent', undefined, { cookie });
   const j = JSON.stringify(m.journal); assert.ok(!j.includes('documentclass') && !j.includes('petit') && !j.includes('lina@')); assert.ok(j.includes('route_inconnue'), 'le code d’un refus reste');
+});
+test('messages : « lu » s’arrête au dernier message vu, n’avance que vers l’avant, et refuse une heure inventée', async () => {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m/messages`, u = '/v1/coulisses/m/messages', l = [];
+  for (const k of [1, 2, 3]) { l.push((await m.appel('POST', u, { texte: `Mot ${k}`, envoi: `abcdefgh${k}` }, { cookie })).json); m.avancer(1000); }
+  const reste = async () => (await m.appel('GET', A, undefined, admin)).json, lire = (jusqua: unknown) => m.appel('PUT', `${A}/lu`, { jusqua }, admin);
+  assert.equal((await reste()).nouveaux, 3);
+  assert.equal((await lire(l[1].le)).statut, 200); let r = await reste(); assert.equal(r.nouveaux, 1); assert.equal(r.lu, l[1].le);
+  await lire(l[0].le); assert.equal((await reste()).nouveaux, 1, 'un autre appareil en retard ne fait pas revenir en arrière');
+  for (const faux of ['2099-01-01T00:00:00.000Z', 'hier', 42, null]) assert.equal((await lire(faux)).statut, 422, String(faux));
+  assert.equal((await m.appel('GET', u, undefined, { cookie })).json.vu, l[1].le, 'il voit « Vu » pour ce qui a été lu, pas plus');
+});
+test('candidatures : chaque étape garde son jour, et revenir en arrière efface ce qui n’a pas eu lieu', async () => {
+  const m = await monde(); await m.ouvrir(); const cookie = await m.entrer(), u = '/v1/coulisses/m/candidatures';
+  let c = (await m.appel('POST', u, { entreprise: 'Atelier Nord', poste: 'P', etape: 'envoyee' }, { cookie })).json; assert.deepEqual(c.passages, {}, 'déjà envoyée : le jour n’est pas connu');
+  const vers = async (etape: string) => { m.avancer(86_400_000); c = (await m.appel('PUT', `${u}/etape`, { id: c.id, etape, version: c.version }, { cookie })).json; return c.passages; };
+  const a = await vers('entretien'); assert.deepEqual(Object.keys(a), ['entretien']);
+  const b = await vers('refusee'); assert.equal(b.entretien, a.entretien); assert.deepEqual(Object.keys(await vers('envoyee')), ['envoyee']);
+});
+test('candidatures : pas d’alerte de relance quand un entretien est prévu, ni d’alerte d’entretien quand c’est fini', async () => {
+  const m = await monde(), id = await m.ouvrir(), cookie = await m.entrer(), A = `/v1/admin/candidats/${id}/m`, u = '/v1/coulisses/m/candidatures', r = (n: string) => rayon(m.magasin, id, n);
+  const c = (await m.appel('POST', u, { entreprise: 'Atelier Nord', poste: 'P', etape: 'envoyee' }, { cookie })).json;
+  await m.appel('PUT', `${A}/candidatures/document`, { id: c.id, quoi: 'message', texte: 'Bonjour', version: 0 }, admin);
+  const dit = async (nom: string, jours: number) => { const x = MODULES.find((y) => y.id === nom)!; return (await x.nouvelles!({ rayon: r(nom), autre: r, maintenant: new Date(Date.parse('2027-01-12T10:00:00Z') + jours * 86_400_000), accompagnant: 'Ilyas' } as any)).map((n) => n.cle.split(':')[0]); };
+  assert.deepEqual(await dit('candidatures', 8), ['relance']);
+  await m.appel('PUT', `${A}/entretiens`, { candidatureId: c.id, debut: '2027-01-21T09:00:00Z' }, admin); assert.deepEqual(await dit('candidatures', 8), []); assert.deepEqual(await dit('entretiens', 8), ['veille']);
+  await m.appel('PUT', `${u}/etape`, { id: c.id, etape: 'refusee', version: c.version }, { cookie }); assert.deepEqual(await dit('entretiens', 8), []);
 });

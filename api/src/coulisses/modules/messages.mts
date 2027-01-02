@@ -27,6 +27,7 @@ type Lu = Partial<Record<Qui, string>>;
 /** KLIPY interdit de se faire une collection de ses contenus : on ne retient rien tant qu'elle n'a pas dit oui par écrit. */
 const retenirLaBanque = () => process.env.BANQUE_RETENIR === 'oui';
 const GARDES = 400, SIGNES = 4000, ECRIT_MS = 7000;
+const FORMAT_HEURE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const FORMAT_ID = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[\w-]{8,40}$/;
 const EMOJI = /^(?=.{1,24}$)(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u20e3#*0-9]|[\u{e0020}-\u{e007f}])+$/u;
 const unSeul = (t: string) => EMOJI.test(t) && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(t) && [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(t)].length === 1;
@@ -77,7 +78,7 @@ const sien = (qui: Qui) => {
     const fil = await rayon.lire('fil'); // avant les messages : ce qui arrive pendant la lecture sera relu
     const [m, lu] = await Promise.all([rayon.lister<Message>('m-'), rayon.lire<Lu>('lu')]);
     const messages = m.map((f) => montrer(f.valeur)).slice(-GARDES), jusqua = lu?.valeur[qui] ?? '';
-    return { messages, nouveaux: messages.filter((x) => x.de !== qui && !x.supprime && x.le > jusqua).length, repere: fil?.version ?? 0, vu: lu?.valeur[autre] ?? null };
+    return { messages, nouveaux: messages.filter((x) => x.de !== qui && !x.supprime && x.le > jusqua).length, repere: fil?.version ?? 0, lu: jusqua, vu: lu?.valeur[autre] ?? null };
   };
   /** Un geste sur un message qui existe, puis l'autre écran le voit. */
   const sur = async (c: ContexteModule, aMoi: boolean, faire: (m: Message, o: Record<string, unknown>) => Message) => {
@@ -150,7 +151,11 @@ const sien = (qui: Qui) => {
     }),
     'PUT /garder': (c: ContexteModule) => sur(c, false, (m, o) => { const { [qui]: _avant, ...reste } = m.garde ?? {}; return { ...m, garde: o.garde === true ? { ...reste, [qui]: true as const } : reste }; }),
     'PUT /ecrit': async (c: ContexteModule) => { await changer(c, `ecrit-${qui}`, () => ({ le: c.maintenant.toISOString() })); return {}; },
-    'PUT /lu': async (c: ContexteModule) => { await changer<Lu>(c, 'lu', (l) => ({ ...l, [qui]: c.maintenant.toISOString() })); return {}; },
+    /** `jusqua` : l'heure du dernier message vraiment passé sous ses yeux. Ce qui est arrivé après reste à lire. On n'avance que vers l'avant. */
+    'PUT /lu': async (c: ContexteModule) => {
+      const o = objet(c.corps()), ici = c.maintenant.toISOString(), jusqua = o.jusqua === undefined ? ici : typeof o.jusqua === 'string' && FORMAT_HEURE.test(o.jusqua) && o.jusqua <= ici ? o.jusqua : refuser('Rechargez la page, puis recommencez.');
+      await changer<Lu>(c, 'lu', (l) => ((l?.[qui] ?? '') >= jusqua ? undefined : { ...l, [qui]: jusqua })); return {};
+    },
   };
 };
 

@@ -104,7 +104,7 @@ const consignes = async ({ commun }: ContexteModule) => { const f = await commun
 export const cv: ModuleServeur = {
   id: 'cv', etat: 'ouvert', lit: ['candidatures'],
   // Les CV d'une candidature sont annoncés avec elle ; ici, seulement les CV de base.
-  nouvelles: async (c) => (await c.rayon.lister<Cv>('l-')).flatMap(({ valeur: v }) => (v.proposee && !v.candidatureId ? [{ cle: `cv:${v.id}:${v.proposee.empreinte}`, titre: `Votre CV, ${v.domaine}`, texte: `${c.accompagnant} l’a repris. Voyez ce qui change.` }] : [])),
+  nouvelles: async (c) => (await c.rayon.lister<Cv>('l-')).flatMap(({ valeur: v }) => (v.proposee && !v.candidatureId ? [{ cle: `cv:${v.id}:${v.proposee.empreinte}`, titre: `Votre CV, ${v.domaine}`, texte: v.actuelle ? `${c.accompagnant} l’a repris. Voyez ce qui change.` : `${c.accompagnant} l’a écrit. Dites si c’est bien vous.` }] : [])),
   aFaire: async (c) => {
     const [tous, aides] = await Promise.all([c.rayon.lister<Cv>('l-'), c.rayon.lister<Aide>('a-')]), par = new Map(aides.map((f) => [f.valeur.id, f.valeur]));
     return tous.flatMap(({ valeur: v }): Tache[] => { const x = { candidatureId: null, titre: v.domaine }, aide = par.get(v.id); return !v.domaine ? [] : aide ? [{ ...x, quoi: 'bloque', depuis: aide.le }] : v.aLire && v.actuelle ? [{ ...x, quoi: 'relire', depuis: v.actuelle.le }] : []; });
