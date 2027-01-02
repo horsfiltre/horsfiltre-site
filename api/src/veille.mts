@@ -14,12 +14,20 @@ export type Jour = { jour: string; n: number };
 export type Serie = { mois: Jour[]; cinq: { t: string; n: number }[] };
 export type Mesures = {
   demandes: Serie; pannes: Serie; /** Les demandes qu'Amazon a refusées faute de place, et combien il en accepte en même temps. */ refus: Serie; limite: number | null; /** Le temps que 95 réponses sur 100 ne dépassent pas, sur 24 heures. */ p95: number | null; sortie: Serie;
-  fonctions: { cle: 'plateforme' | 'moteur'; go: number; appels: Serie; erreurs: Serie; duree: Serie }[];
+  fonctions: { cle: CleFonction; go: number; appels: Serie; erreurs: Serie; duree: Serie }[];
   base: { lectures: Jour[]; ecritures: Jour[]; freins: Serie };
   courriels: { envoyes: Jour[]; rebonds: number | null; plaintes: number | null };
   fichiers: { octets: number | null; analyses: Jour[]; analyse: Jour[]; bloques: Jour[]; rates: Jour[] };
   journaux: Jour[];
 };
+/**
+ * Qui est mesuré. En production, le travail est réparti : `api` (la réservation publique), `coulisses` (les candidats et l'administration),
+ * `alertes` (toutes les cinq minutes), `moteur` (les CV). `plateforme` : tout dans une seule fonction, comme à l'essai.
+ */
+export const FONCTIONS = { plateforme: 'Faire tourner la plateforme', api: 'Le site et la réservation', coulisses: 'Les Coulisses et l’administration', alertes: 'Les alertes', moteur: 'Fabriquer les CV' } as const;
+export type CleFonction = keyof typeof FONCTIONS;
+/** Celles dont une erreur est une page qui ne répond pas. Les deux autres ont leur propre question. */
+const SERVENT = new Set<CleFonction>(['plateforme', 'api', 'coulisses']);
 export type Cout = { depense: number; prevu: number; budget: number; hier: number; lignes: { nom: string; n: number }[]; jours: Jour[]; pic: boolean };
 
 // ------------------------------------------------------------------------------------------------ les mots
@@ -53,8 +61,8 @@ export const PRIX = { appel: 2e-7, goSeconde: 1.33334e-5, demande: 1.17e-6, lect
 export function compter(m: Mesures, budget: number, maintenant: Date): Cout {
   const mois = maintenant.toISOString().slice(0, 7), ajd = maintenant.toISOString().slice(0, 10), jours = new Map<string, number>(), lignes = new Map<string, number>();
   const ajouter = (nom: string, l: readonly Jour[], prix: number) => { for (const x of l) { const j = x.jour.slice(0, 10), v = x.n * prix; jours.set(j, (jours.get(j) ?? 0) + v); if (j.startsWith(mois)) lignes.set(nom, (lignes.get(nom) ?? 0) + v); } };
-  for (const f of m.fonctions) { const nom = f.cle === 'moteur' ? 'Fabriquer les CV' : 'Faire tourner la plateforme'; ajouter(nom, f.appels.mois, PRIX.appel); ajouter(nom, f.duree.mois, f.go / 1000 * PRIX.goSeconde); }
-  ajouter('Faire tourner la plateforme', m.demandes.mois, PRIX.demande); ajouter('La base de données', m.base.lectures, PRIX.lecture); ajouter('La base de données', m.base.ecritures, PRIX.ecriture);
+  for (const f of m.fonctions) { const nom = FONCTIONS[f.cle]; ajouter(nom, f.appels.mois, PRIX.appel); ajouter(nom, f.duree.mois, f.go / 1000 * PRIX.goSeconde); }
+  ajouter(m.fonctions.some((f) => f.cle === 'api') ? 'Recevoir les demandes' : FONCTIONS.plateforme, m.demandes.mois, PRIX.demande); ajouter('La base de données', m.base.lectures, PRIX.lecture); ajouter('La base de données', m.base.ecritures, PRIX.ecriture);
   ajouter('Les e-mails', m.courriels.envoyes, PRIX.courriel); ajouter('L’antivirus', m.fichiers.analyses, PRIX.analyse); ajouter('L’antivirus', m.fichiers.analyse, PRIX.goAnalyse / Go); ajouter('Les journaux', m.journaux, PRIX.goJournal / Go);
   const sortis = total(m.sortie.mois.filter((x) => x.jour.startsWith(mois))) / Go; if (sortis > 100) lignes.set('Les fichiers', (sortis - 100) * PRIX.goSortie);
   const jour = maintenant.getUTCDate(), duMois = new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth() + 1, 0)).getUTCDate();
@@ -73,8 +81,8 @@ export function compter(m: Mesures, budget: number, maintenant: Date): Cout {
 
 export function juger(m: Mesures, cout: Cout, maintenant: Date): Voyant[] {
   const d24 = depuis(m.demandes, maintenant, 1440), p24 = depuis(m.pannes, maintenant, 1440), d15 = depuis(m.demandes, maintenant, 15), p15 = depuis(m.pannes, maintenant, 15);
-  const plateforme = m.fonctions.find((f) => f.cle === 'plateforme'), moteur = m.fonctions.find((f) => f.cle === 'moteur'), l: Voyant[] = [];
-  const plantees = plateforme ? depuis(plateforme.erreurs, maintenant, 1440) : 0, ratees = Math.max(p24, plantees);
+  const moteur = m.fonctions.find((f) => f.cle === 'moteur'), alertes = m.fonctions.find((f) => f.cle === 'alertes'), l: Voyant[] = [];
+  const plantees = total(m.fonctions.filter((f) => SERVENT.has(f.cle)).map((f) => ({ n: depuis(f.erreurs, maintenant, 1440) }))), ratees = Math.max(p24, plantees);
 
   const refus = depuis(m.refus, maintenant, 1440), foule = refus >= 3 && refus >= ratees / 2, bloque = p15 >= 5 && p15 >= d15 * .3, abimee = ratees >= 3 && ratees >= d24 * .005;
   l.push({ cle: 'repond', nom: 'La plateforme répond', niveau: bloque ? 'grave' : abimee ? 'a_voir' : 'ok', valeur: ratees ? nombre(ratees, 'erreur') : d24 ? 'Sans erreur' : 'Calme', serie: parHeure(m.demandes, maintenant),
@@ -93,6 +101,11 @@ export function juger(m: Mesures, cout: Cout, maintenant: Date): Voyant[] {
     l.push({ cle: 'moteur', nom: 'Les CV se fabriquent', niveau: ko ? 'a_voir' : 'ok', valeur: n ? `${entier.format(n)} en 24\u00a0h` : 'Calme', serie: parHeure(moteur.appels, maintenant), phrase: e ? `${nombre(e, 'fabrication')} sur ${entier.format(n)} ${e > 1 ? 'ont planté' : 'a planté'} en 24 heures.` : n ? `${nombre(n, 'page fabriquée', 'pages fabriquées')}, sans accroc.` : 'Aucun CV fabriqué depuis 24 heures.', ...(ko ? { faire: 'Un code de CV bloque sans doute le moteur. Demandez à Claude de le retrouver.' } : {}) });
   }
 
+  if (alertes) {
+    const n = depuis(alertes.appels, maintenant, 1440), e = depuis(alertes.erreurs, maintenant, 1440), ko = e >= 3;
+    l.push({ cle: 'alertes', nom: 'Les alertes partent', niveau: ko ? 'a_voir' : 'ok', valeur: e ? nombre(e, 'échec') : n ? 'Sans accroc' : '–', phrase: e ? `${nombre(e, 'passage')} sur ${entier.format(Math.max(n, e))} ${e > 1 ? 'ont' : 'a'} échoué en 24 heures. Le suivant reprend ce qui manque.` : n ? `${nombre(n, 'passage')} en 24 heures, tous réussis.` : 'Rien à mesurer depuis 24 heures.', ...(ko ? { faire: 'Des notifications arrivent en retard. Demandez à Claude de lire les journaux des alertes.' } : {}) });
+  }
+
   const freins = depuis(m.base.freins, maintenant, 1440);
   l.push({ cle: 'base', nom: 'Les données suivent', niveau: freins >= 20 ? 'a_voir' : 'ok', valeur: freins ? nombre(freins, 'attente') : 'Fluide', phrase: freins ? `Amazon a fait patienter ${nombre(freins, 'lecture ou écriture', 'lectures ou écritures')} en 24 heures. Elles sont refaites toutes seules.` : 'Aucune lecture ni écriture n’a dû attendre.', ...(freins >= 20 ? { faire: 'Trop de gestes en même temps au même endroit. À regarder avant que les gens le sentent.' } : {}) });
 
@@ -108,8 +121,21 @@ export function juger(m: Mesures, cout: Cout, maintenant: Date): Voyant[] {
 
 export type Incident = { cle: string; nom: string; niveau: Niveau; phrase: string; depuis: string; jusqua: string };
 type Suivi = { depuis: string; vus: number; calmes: number; niveau: Niveau; phrase: string };
-/** `muets` : combien de contrôles de suite n'ont rien pu lire. */
-export type EtatVeille = { vuLe: string; voyants: Voyant[]; cout: Cout; suivis: Record<string, Suivi>; passe: Incident[]; muets: number };
+/** Une panne grave en cours. `calmes` : combien de contrôles de suite sans gravité. Tant qu'elle est là, le téléphone doit sonner. */
+export type Alarme = { depuis: string; calmes: number; phrase: string; faire?: string };
+/**
+ * `vuLe` : la dernière mesure RÉUSSIE, vide s'il n'y en a jamais eu. `muets` : combien de contrôles de suite n'ont rien pu lire, et `muetDepuis`.
+ * `sonne` : la ligne qui réveille était prête au dernier contrôle. Écrit par les alertes, seules à avoir la clé ; lu par l'écran.
+ */
+export type EtatVeille = { vuLe: string; voyants: Voyant[]; cout: Cout; suivis: Record<string, Suivi>; passe: Incident[]; muets: number; muetDepuis?: string; alarme?: Alarme; sonne?: boolean };
+/** Au-delà, on n'affirme plus rien : deux contrôles manqués. Le même délai à l'écran (`admin/js/mots-plateforme.js`). */
+export const MUETTE_MS = 25 * 60_000;
+/** Trois lectures ratées de suite, soit un quart d'heure : on le dit. */
+const MUETS_MAX = 3;
+/** Ce qui est rangé peut être abîmé, ou écrit par une version plus ancienne : on ne s'y fie que si l'essentiel y est. */
+export const lisible = (e: EtatVeille | undefined): e is EtatVeille => Boolean(e && typeof e.vuLe === 'string' && Array.isArray(e.voyants) && Array.isArray(e.passe) && e.suivis && typeof e.suivis === 'object');
+/** Le téléphone peut-il sonner, là, maintenant ? Une veille muette ne fera sonner personne, même avec la bonne clé. */
+export const peutSonner = (e: EtatVeille | undefined, maintenant: Date) => Boolean(e?.sonne) && maintenant.getTime() - Date.parse(e!.vuLe) <= MUETTE_MS;
 /**
  * Deux contrôles d'accord avant de déranger, deux contrôles calmes avant de dire que c'est fini : une mesure qui clignote ne sonne
  * pas dix fois. Une panne grave, elle, compte au premier.
@@ -121,7 +147,26 @@ export function suivre(avant: EtatVeille | undefined, voyants: Voyant[], cout: C
     if (v.niveau !== 'ok') suivis[v.cle] = { depuis: s?.depuis ?? le, vus: (s?.vus ?? 0) + 1, calmes: 0, niveau: v.niveau, phrase: v.phrase };
     else if (s && (s.vus >= 2 || s.niveau === 'grave')) { if (s.calmes < 1) suivis[v.cle] = { ...s, calmes: s.calmes + 1 }; else passe.unshift({ cle: v.cle, nom: v.nom, niveau: s.niveau, phrase: s.phrase, depuis: s.depuis, jusqua: le }); }
   }
-  return { vuLe: le, voyants, cout, suivis, passe: passe.slice(0, 20), muets: 0 };
+  const aveugle = avant?.suivis.mesure; if (aveugle) passe.unshift({ cle: 'mesure', nom: 'La veille voit clair', niveau: 'a_voir', phrase: aveugle.phrase, depuis: aveugle.depuis, jusqua: le });
+  const alarme = sonnerOuNon(avant?.alarme, voyants, le);
+  return { vuLe: le, voyants, cout, suivis, passe: passe.slice(0, 20), muets: 0, ...(alarme ? { alarme } : {}) };
+}
+/** Une panne grave sonne au premier contrôle, et ne se tait qu'au deuxième contrôle sans gravité, même s'il reste quelque chose à voir. */
+function sonnerOuNon(a: Alarme | undefined, voyants: readonly Voyant[], le: string): Alarme | undefined {
+  const g = voyants.filter((v) => v.niveau === 'grave');
+  if (g.length) return { depuis: a?.depuis ?? le, calmes: 0, phrase: g.map((v) => v.phrase).join(' '), ...(g[0]!.faire ? { faire: g[0]!.faire } : {}) };
+  return a && a.calmes < 1 ? { ...a, calmes: a.calmes + 1 } : undefined;
+}
+/**
+ * La mesure a échoué. Rien n'est effacé et rien n'est affirmé : les voyants et l'heure restent ceux de la dernière mesure réussie, une alarme
+ * en cours continue. Au troisième échec de suite, cela devient une chose à voir, de jour. Personne n'est bloqué pour autant : cela ne sonne pas.
+ */
+export function aveugler(avant: EtatVeille | undefined, budget: number, maintenant: Date): EtatVeille {
+  const base = avant ?? { vuLe: '', voyants: [], cout: { depense: 0, prevu: 0, budget, hier: 0, lignes: [], jours: [], pic: false }, suivis: {}, passe: [], muets: 0 };
+  const muets = base.muets + 1, muetDepuis = base.muets && base.muetDepuis ? base.muetDepuis : maintenant.toISOString(), e: EtatVeille = { ...base, muets, muetDepuis };
+  if (muets < MUETS_MAX) return e;
+  const v: Voyant = { cle: 'mesure', nom: 'La veille voit clair', niveau: 'a_voir', valeur: 'Aveugle', phrase: 'Les mesures d’Amazon ne répondent plus à la veille.', faire: 'Les autres chiffres datent. Demandez à Claude de vérifier les droits de la fonction des alertes.' };
+  return { ...e, voyants: [...base.voyants.filter((x) => x.cle !== 'mesure'), v], suivis: { ...base.suivis, mesure: { depuis: muetDepuis, vus: muets, calmes: 0, niveau: v.niveau, phrase: v.phrase } } };
 }
 /** Ce qui mérite qu'on dérange quelqu'un, maintenant. */
 export const aSignaler = (e: EtatVeille | undefined) => (e ? e.voyants.filter((v) => { const s = e.suivis[v.cle]; return s && !s.calmes && v.niveau !== 'ok' && (v.niveau === 'grave' || s.vus >= 2); }) : []);

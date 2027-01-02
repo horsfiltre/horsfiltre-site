@@ -82,6 +82,74 @@ Après deux jours sans fausse alerte : dans `production.tf`, `mode_surveillance 
 2. `Ranger "/horsfiltre/prod/cloudflare-retour" "Jeton Cloudflare"`
 3. Remplir `cloudflare` dans `production.tf`, puis l'étape 3.
 
+## 7. La veille de la plateforme (ADR-0026)
+
+La surveillance regarde le site de l'extérieur. La veille, elle, lit les mesures d'Amazon depuis la fonction `horsfiltre-alertes`. Les deux sonnent sur la même ligne ilert, avec la même clé d'intégration, mais chacune a son alerte : en fermer une ne ferme pas l'autre.
+
+| Ce qui arrive | Ce qui se passe |
+|---|---|
+| Des gens sont bloqués : sur un quart d'heure, au moins 5 demandes échouent, et 30 % du total | Le téléphone sonne, jour et nuit |
+| Deux contrôles de suite sans gravité | L'alarme s'arrête toute seule, en général une demi-heure après la panne |
+| ilert ne répond pas | Nouvel essai à chaque passage, toutes les cinq minutes |
+| Les mesures d'Amazon ne se lisent plus, trois fois de suite | Une notification, de jour. Une alarme en cours continue |
+| La fonction des alertes ne finit plus aucun passage depuis 25 minutes | La surveillance envoie un e-mail, puis un autre quand c'est revenu |
+
+**À savoir avant d'installer** : la veille n'a pas de mode « observation ». Dès que `horsfiltre-alertes` tourne avec `PARAM_ALARME`, elle peut sonner, même si la surveillance du site est encore en observation.
+
+### Essayer la sonnerie, sans panne
+
+À faire une fois après l'installation, puis après chaque changement de clé ou de téléphone. L'essai ouvre une alerte à part : il ne peut pas fermer une vraie alarme. Prévenir les autres associés avant.
+
+1. Mettre l'iPhone en silencieux et en Ne pas déranger.
+2. Lancer l'alarme :
+
+```powershell
+aws sso login --profile horsfiltre-prod
+$env:AWS_PROFILE = "horsfiltre-prod"
+
+Set-Content essai.json '{"essai":"sonnerie"}' -Encoding ascii
+aws lambda invoke --function-name horsfiltre-alertes --region eu-west-3 --payload fileb://essai.json reponse.json
+Get-Content reponse.json
+```
+
+Attendu : `{"essai":"ilert a accepté l’alarme"}` (l'accent peut s'afficher mal dans PowerShell), puis l'iPhone sonne avec « Hors Filtre : essai de l’alarme ».
+
+3. L'arrêter, sans toucher au téléphone :
+
+```powershell
+Set-Content essai.json '{"essai":"fin"}' -Encoding ascii
+aws lambda invoke --function-name horsfiltre-alertes --region eu-west-3 --payload fileb://essai.json reponse.json
+Get-Content reponse.json
+Remove-Item essai.json, reponse.json
+```
+
+Attendu : `{"essai":"terminé"}`, et l'alerte passe à « résolue » dans ilert.
+
+Si ça ne marche pas :
+
+- `PARAM_ALARME` manquante : la fonction n'a pas la variable. Revoir l'installation.
+- `clé absente ou illisible` : le paramètre n'existe pas, contient un espace, ou la fonction n'a pas le droit de le lire. Attendre cinq minutes après une correction : la clé est gardée en mémoire.
+- `code 400`, `401` ou `404` : ilert refuse la demande. Vérifier la clé de la source d'alertes.
+- ilert a accepté, mais rien ne sonne : regarder dans ilert si l'alerte existe. Si oui, le réglage est dans le téléphone (étape 1). Si non, vérifier que la source est active et que sa priorité est haute.
+
+**Ne pas s'appuyer sur la veille tant que cet essai n'a pas sonné.** Il prouve la clé, le réseau et le téléphone. La décision de sonner, elle, est couverte par les tests (`api/test/veille-sonnerie.test.mts`).
+
+### Essayer l'e-mail « Les alertes ne passent plus » (facultatif)
+
+Pendant cet essai, aucune alerte ne part, ni vers l'équipe, ni vers les candidats : choisir une heure calme.
+
+```powershell
+aws events disable-rule --name horsfiltre-alertes --region eu-west-3
+```
+
+Attendre 30 minutes : un e-mail arrive, un seul. Remettre **aussitôt** :
+
+```powershell
+aws events enable-rule --name horsfiltre-alertes --region eu-west-3
+```
+
+Un second e-mail annonce le retour, dans les cinq à dix minutes.
+
 ## Arrêter la surveillance
 
 `aws events disable-rule`, comme à l'étape 4, **et** mettre le battement en pause dans ilert, sinon il sonnera.

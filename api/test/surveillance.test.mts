@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type PanneFinie, type Resultat } from '../src/surveillance.mts';
-import { creerHebergeur, creerIlert, lireConfigurationSurveillance } from '../src/surveillance-lambda.mts';
+import { CLES_ALERTE, creerBattement, creerIlert } from '../src/ilert.mts';
+import { creerHebergeur, lireConfigurationSurveillance } from '../src/surveillance-lambda.mts';
 
 const MIN = 60_000;
 const T0 = new Date('2027-01-16T02:12:00.000Z'); // 3 h 12 à Paris
@@ -117,11 +118,12 @@ test('un raté isolé est oublié, trois ratés de suite font une panne', async 
 
 test('ilert : la même clé d’alerte pour sonner et pour cesser, et un refus est une erreur', async () => {
   const vus: { url: string; corps: Record<string, unknown> }[] = [];
-  const i = creerIlert('cle-a', 'cle/b', (async (url: string, o: RequestInit) => { vus.push({ url, corps: o.body ? JSON.parse(String(o.body)) : {} }); return new Response('', { status: 202 }); }) as unknown as typeof fetch);
-  await i.sonner('Résumé', 'Détails'); await i.cesser(); await i.battre();
+  const f = (async (url: string, o: RequestInit) => { vus.push({ url, corps: o.body ? JSON.parse(String(o.body)) : {} }); return new Response('', { status: 202 }); }) as unknown as typeof fetch, i = creerIlert('cle-a', CLES_ALERTE.site, f);
+  await i.sonner('Résumé', 'Détails'); await i.cesser(); await creerBattement('cle/b', f)();
+  assert.equal(vus[0]!.corps.alertKey, 'horsfiltre-production', 'la clé d’alerte de la surveillance ne change jamais : une alarme ouverte avant une mise à jour doit pouvoir se fermer après');
   assert.equal(vus[0]!.corps.eventType, 'ALERT'); assert.equal(vus[0]!.corps.priority, 'HIGH'); assert.equal(vus[1]!.corps.eventType, 'RESOLVE');
   assert.equal(vus[0]!.corps.alertKey, vus[1]!.corps.alertKey); assert.equal(vus[2]!.url, 'https://beat.ilert.com/api/pings/cle%2Fb');
-  await assert.rejects(creerIlert('a', 'b', (async () => new Response('', { status: 401 })) as unknown as typeof fetch).sonner('x', 'y'), /401/);
+  await assert.rejects(creerIlert('a', CLES_ALERTE.site, (async () => new Response('', { status: 401 })) as unknown as typeof fetch).sonner('x', 'y'), /401/);
 });
 
 test('Cloudflare : le retour vise la bonne adresse, et un échec annoncé est une erreur', async () => {
