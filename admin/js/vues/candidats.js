@@ -8,12 +8,13 @@ import { ORDRE, adresse, chezQui, depuis, geste, quoiFaire } from '../taches.js'
 import { imprimer } from '../impression.js';
 import { ecrire } from '../ecrire.js';
 import { creerConversation, poids } from '../conversation.js';
+import { demanderEffacement, faitsDuRecu, suivreEffacement } from '../effacer.js';
 
 const ETAPES = { a_relire: 'À relire', prete: 'Feu vert donné', envoyee: 'Envoyée', relancee: 'Relancée', entretien: 'Entretien', proposition: 'Proposition', signee: 'Signée', refusee: 'Refusée' };
 const DOCUMENTS = [['patch', 'Patch'], ['lettre', 'Lettre'], ['message', 'Recruteur'], ['entreprise', 'Entreprise']];
 const pluriel = (n, un, des) => (n > 1 ? `${n} ${des}` : un);
 const quand = (iso) => `${libelleCourt(iso)}, ${heureTexte(iso)}`;
-const venue = (c) => (c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
+const venue = (c) => (c.effacement ? 'Effacement à terminer' : c.etat === 'suspendu' ? 'Accès fermé' : c.derniereVisite ? `Dernière visite ${libelleCourt(c.derniereVisite).replace(/\.$/, '')}` : c.inviteLe ? 'Invitation envoyée, pas encore de visite' : 'Invitation pas encore partie');
 
 /** `#candidats` : la liste. `#candidats/<candidat>` : sa fiche. `#candidats/<candidat>/<offre>` : une de ses offres. */
 export const monter = (el, ctx, detail) => { const [id, quoi, precis] = detail.split('/'), partie = ['messages', 'cv', 'rendez-vous'].includes(quoi); return id ? dossier(el, ctx, id, partie ? undefined : quoi, partie ? quoi : undefined, precis) : liste(el, ctx); };
@@ -22,7 +23,7 @@ async function liste(el, ctx) {
   const tous = await ctx.api.get('/v1/admin/candidats'), n = tous.filter((c) => c.aFaire.length).length;
   const noms = ['Vos candidats.', 'Une personne vous attend.'], titre = !tous.length ? 'Vos candidats.' : noms[n] ?? `${n} personnes vous attendent.`;
   el.append(h('h2', { class: 'grand centre' }, titre));
-  if (!tous.length) { el.append(h('p', { class: 'sous centre' }, 'Dites oui à quelqu’un après un échange : Les Coulisses s’ouvrent pour lui, et son dossier arrive ici.')); return; }
+  if (!tous.length) { el.append(h('p', { class: 'sous centre' }, 'Dites oui à quelqu’un après un échange : Les Coulisses s’ouvrent pour lui, et son dossier arrive ici.'), recus(ctx)); return; }
   // Un point rouge dit d'entrer ; le reste de la carte dit pourquoi. Jamais le détail de tout ce qui attend : c'est dans la fiche.
   el.append(h('div', { class: 'personnes' }, tous.map((c) => { const [t, ...reste] = c.aFaire; return h('a', { class: `personne${t ? ' attend' : ''}`, href: `#candidats/${c.id}` }, h('b', {}, c.prenom), h('span', {}, t ? `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}${reste.length ? `, et ${reste.length === 1 ? 'une autre chose' : `${reste.length}\u00a0autres`}` : ''}` : venue(c))); })));
   // Pas de quota : on regarde. Ouvert seulement quand on veut savoir, rien ne se charge avant.
@@ -33,7 +34,18 @@ async function liste(el, ctx) {
       corps.replaceChildren(l.length ? h('dl', { class: 'faits' }, l.map((x) => h('div', {}, h('dt', {}, x.prenom), h('dd', {}, x.mois.candidat.fichiers ? dit(x.mois.candidat) : 'Rien ce mois-ci', x.mois.equipe.fichiers ? h('small', {}, `Envoyé par vous : ${dit(x.mois.equipe)}`) : null)))) : h('p', { class: 'sous' }, 'Aucun fichier envoyé pour l’instant.'));
     } catch (x) { d.open = false; ctx.signaler(x); }
   } }, h('summary', {}, 'Qui utilise quoi ce mois-ci'), corps);
-  el.append(d);
+  el.append(d, recus(ctx));
+}
+/** La preuve de chaque effacement, sans rien de personnel. Repliée : on ne l'ouvre que si on la cherche. */
+function recus(ctx) {
+  const corps = h('div', {}), d = h('details', { class: 'usage', ontoggle: async () => {
+    if (!d.open || corps.firstChild) return;
+    try {
+      const l = await ctx.api.get('/v1/admin/effacements');
+      corps.replaceChildren(...(l.length ? l.map((r) => h('details', {}, h('summary', {}, `${quand(r.finiLe)}${r.parVous ? ', par vous' : ''}`), faitsDuRecu(r))) : [h('p', { class: 'sous' }, 'Aucun dossier effacé pour l’instant.')]));
+    } catch (x) { d.open = false; ctx.signaler(x); }
+  } }, h('summary', {}, 'Les dossiers effacés'), corps);
+  return d;
 }
 
 /** Un brouillon ne reste que le temps de l'onglet ; l'ambiance et les emojis récents suivent l'appareil. */
@@ -50,10 +62,13 @@ async function dossier(el, ctx, id, offre, partie, precis) {
   const base = `/v1/admin/candidats/${encodeURIComponent(id)}`, m = (module, chemin = '') => `${base}/m/${module}${chemin}`;
   const c = (await ctx.api.get('/v1/admin/candidats')).find((x) => x.id === id);
   if (!c) { el.append(h('h2', { class: 'grand centre' }, 'Ce dossier n’existe plus.'), h('p', { class: 'centre' }, h('a', { class: 'lien', href: '#candidats' }, 'Revenir aux candidats'))); return undefined; }
-  let d = {};
+  if (c.effacement) return suivreEffacement(el, ctx, c);
+  let d = {}, arreter = null;
   const blocs = { ecrire: h('section', { class: 'offres-c' }), cv: h('section', { class: 'bloc' }), entretiens: h('section', { class: 'bloc' }), 'rendez-vous': h('section', { class: 'bloc' }), messages: h('section', { class: 'bloc' }), bloquait: h('section', { class: 'bloc' }), argent: h('section', { class: 'bloc' }), acces: h('section', { class: 'bloc' }) };
   if (offre) { blocs.ecrire.className = 'offre-o'; el.append(h('div', { class: 'haut-o' }, h('a', { class: 'lien retour vers-fiche', href: `#candidats/${id}`, 'aria-label': `${c.prenom}, retour à sa fiche` }, c.prenom), blocs.nav = h('div', { class: 'nav-o' })), blocs.ecrire); } else el.append(h('a', { class: 'lien retour', href: '#candidats' }, 'Tous les candidats'), h('h2', { class: 'grand centre' }, c.prenom), h('p', { class: 'sous centre' }, `${RECHERCHES[c.recherche] ?? c.recherche}. ${venue(c)}.`), blocs.ecrire,
-    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs['rendez-vous'], blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)));
+    h('div', { class: 'colonnes dossier' }, h('div', {}, blocs['rendez-vous'], blocs.cv, blocs.entretiens), h('div', {}, blocs.messages, blocs.bloquait, blocs.argent, blocs.acces)),
+    // Tout en bas, hors du chemin de tous les jours : rare, et définitif.
+    h('p', { class: 'centre' }, h('button', { type: 'button', class: 'lien autres', onclick: (e) => essayer(e.currentTarget, () => demanderEffacement(ctx, c, (r) => { parole?.arreter(); arreter = suivreEffacement(el, ctx, c, r); })) }, 'Effacer son dossier')));
 
   const essayer = async (bouton, faire, fait) => { bouton.disabled = true; try { await faire(); if (fait) ctx.annoncer(fait); } catch (e) { ctx.signaler(e); } finally { bouton.disabled = false; } };
   const ligne = (nom, sous, geste, manque) => h('button', { type: 'button', class: `rangee-d${manque ? ' manque' : ''}`, onclick: geste }, h('b', {}, nom), h('span', {}, sous));
@@ -278,5 +293,5 @@ async function dossier(el, ctx, id, offre, partie, precis) {
   await Promise.all([Promise.all([poser(blocs.cv, lireCv), poser(blocs.entretiens, lireEntretiens), offre ? null : poser(blocs['rendez-vous'], lireRdv)]).then(() => poser(blocs.ecrire, lireCandidatures)).then(() => poser(blocs.entretiens, async () => dessinerEntretiens())), offre ? null : poser(blocs.bloquait, lireParcours)]);
   if (partie) requestAnimationFrame(() => blocs[partie].scrollIntoView({ block: 'start', behavior: 'instant' }));
   if (precis) { const r = d.rendezvous.find((x) => x.id === precis); if (r) ouvrirRdv(r); }
-  return () => { parole?.arreter(); document.querySelector('dialog.ecrire')?.remove(); };
+  return () => { arreter?.(); parole?.arreter(); document.querySelector('dialog.ecrire')?.remove(); };
 }
