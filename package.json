@@ -19,6 +19,7 @@
     "admin:dev": "wrangler pages dev admin --port 8788"
   },
   "devDependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1153.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1153.0",
     "@aws-sdk/client-dynamodb": "3.1153.0",
     "@aws-sdk/client-lambda": "3.1153.0",

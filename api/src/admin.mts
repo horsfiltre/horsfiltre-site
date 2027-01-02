@@ -22,6 +22,9 @@ import { Candidats } from './coulisses/candidats.mts';
 import { listerATraiter } from './a-traiter.mts';
 import { tachesDeTous } from './coulisses/administration.mts';
 import { lirePilotage } from './pilotage.mts';
+import { lireVeille } from './coulisses/alertes.mts';
+import { aSignaler } from './veille.mts';
+import { quiUtilise } from './coulisses/administration.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
 import { ENTETES_COMMUNS, FORMAT_DATE, ID, depuisErreurMetier, json, lireJson, prevenir, probleme, type Contexte, type Reponse, type Requete, type Route } from './commun.mts';
 
@@ -362,14 +365,25 @@ export const ROUTES_ADMIN: Route[] = [
     return json(200, { ...pilotage, sante: sante ?? null });
   }),
 
+  /** Toute la plateforme sur un écran. On lit le dernier contrôle, on n'en lance pas : ouvrir cette page ne coûte rien. */
+  route('GET', chemin('veille'), 'admin_veille', async (c) => {
+    const d = c.deps.coulisses, [veille, sante, usage] = await Promise.all([
+      d ? lireVeille(d.magasin) : undefined,
+      c.deps.sante?.().catch((e: unknown) => { c.deps.journal?.({ niveau: 'erreur', evenement: 'sante_illisible', erreur: e instanceof Error ? e.name : 'inconnue' }); return undefined; }),
+      d ? quiUtilise(c, d) : [],
+    ]);
+    return json(200, { branchee: Boolean(c.deps.veille), sonne: Boolean(c.deps.veille?.sonner), veille: veille ? { vuLe: veille.vuLe, voyants: veille.voyants.map((v) => ({ ...v, depuis: veille.suivis[v.cle]?.depuis ?? null })), cout: veille.cout, passe: veille.passe } : null, sante: sante ?? null, usage: usage.slice(0, 5) });
+  }),
+
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {
     const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
     auditer(c, 'a_traiter_consulte');
     // Les candidats de tout le monde, mélangés : la fiche de chacun, elle, ne montre que lui.
     const taches = c.deps.coulisses ? await tachesDeTous(c, c.deps.coulisses) : [], reservations = choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null }));
+    const veille = c.deps.coulisses && c.deps.veille ? aSignaler(await lireVeille(c.deps.coulisses.magasin)) : [], plateforme = veille.map(({ cle, nom, niveau, phrase, faire }) => ({ type: 'plateforme', urgent: niveau === 'grave', reservation: null, accompagnant: null, plateforme: { cle, nom, phrase, faire: faire ?? null } }));
     return json(200, {
       genereLe: c.maintenant.toISOString(), prochainLibre, coulisses: Boolean(c.deps.coulisses),
-      choses: [...reservations.filter((x) => x.urgent), ...taches.map((tache) => ({ type: 'tache', urgent: ['imminent', 'bloque', 'urgence'].includes(tache.quoi), reservation: null, accompagnant: null, tache })), ...reservations.filter((x) => !x.urgent)],
+      choses: [...plateforme.filter((x) => x.urgent), ...reservations.filter((x) => x.urgent), ...taches.map((tache) => ({ type: 'tache', urgent: ['imminent', 'bloque', 'urgence'].includes(tache.quoi), reservation: null, accompagnant: null, tache })), ...reservations.filter((x) => !x.urgent), ...plateforme.filter((x) => !x.urgent)],
     });
   }),
 

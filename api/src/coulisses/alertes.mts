@@ -9,6 +9,7 @@ import { envoyerSurs, type Journal } from '../notifications.mts';
 import { Candidats, type Candidat } from './candidats.mts';
 import { ErreurVersion, type Magasin } from './magasin.mts';
 import { heureParis, quandDit } from './mots.mts';
+import { aSignaler, compter, juger, suivre, type EtatVeille, type Mesures } from '../veille.mts';
 import { aFaire, nouvelles, type DependancesCoulisses, type Nouvelle, type Tache } from './noyau.mts';
 import { lireAbonnement, marqueDe, type Abonnement, type Alerte, type Poussee } from './pousser.mts';
 
@@ -100,6 +101,30 @@ async function prevenirCandidat(c: Contexte, d: DependancesCoulisses, a: Alertes
   if (attente.length && await joignable() && await s.regler(attente.map((y) => y.cle))) await ecrire(c, a, 'alerte_candidat', x.id, { a: x.email, ...courrier(attente.length === 1 ? `${attente[0]!.titre} : ${attente[0]!.texte}` : `${pluriel(attente.length)} vous attendent`, attente.length === 1 ? [] : attente, entrer, fin) });
 }
 
+// ------------------------------------------------------------------------------------------------ la plateforme elle-même
+
+export type Veille = { mesurer: (maintenant: Date) => Promise<Mesures>; budget: number; /** Ce qui réveille. Absent : rien ne sonne, tout reste à l'écran. */ sonner?: (titre: string, texte: string) => Promise<void>; cesser?: () => Promise<void> };
+const VEILLE = 'VEILLE', DIX = 10 * MINUTE;
+export const lireVeille = async (m: Magasin): Promise<EtatVeille | undefined> => (await m.lire<EtatVeille>(VEILLE, 'etat'))?.valeur;
+/**
+ * Toutes les dix minutes : mesurer, juger, noter. Une seule notification quand quelque chose apparaît, jamais entre 21 h et 8 h
+ * si personne n'est bloqué. Ce qui est grave sonne aussi sur la ligne qui réveille, et se tait tout seul quand c'est réparé.
+ */
+export async function veiller(c: Contexte, d: DependancesCoulisses, v: Veille): Promise<EtatVeille | undefined> {
+  const f = await d.magasin.lire<EtatVeille>(VEILLE, 'etat'), avant = f?.valeur;
+  if (avant && c.maintenant.getTime() - Date.parse(avant.vuLe) < DIX - MINUTE) return avant;
+  const m = await v.mesurer(c.maintenant), cout = compter(m, v.budget, c.maintenant), e = suivre(avant, juger(m, cout, c.maintenant), cout, c.maintenant);
+  try { await d.magasin.ecrire(VEILLE, 'etat', e, f?.version ?? 0); } catch (x) { if (x instanceof ErreurVersion) return lireVeille(d.magasin); throw x; } // un autre passage vient de le faire
+  const l = aSignaler(e), graves = l.filter((x) => x.niveau === 'grave'), gravesAvant = aSignaler(avant).some((x) => x.niveau === 'grave');
+  if (graves.length && !gravesAvant) await v.sonner?.(`Hors Filtre : ${graves[0]!.nom.toLocaleLowerCase('fr')} ?`, graves.map((x) => x.phrase).join(' '));
+  if (!graves.length && !e.voyants.some((x) => e.suivis[x.cle]?.niveau === 'grave') && Object.values(avant?.suivis ?? {}).some((s) => s.niveau === 'grave')) await v.cesser?.();
+  const h = heureParis(c.maintenant), nuit = h < 8 || h >= 21; if (!d.alertes || (nuit && !graves.length)) return e;
+  const choses = (nuit ? graves : l).map((x): Chose1 => ({ cle: `veille:${x.cle}:${e.suivis[x.cle]!.depuis}`, urgent: x.niveau === 'grave', titre: 'La plateforme', texte: x.phrase, url: '/#pilotage/plateforme' }));
+  const s = await comparer(d.magasin, EQUIPE, 'alertes#veille', choses.map((x) => x.cle), c.maintenant), neuves = s ? choses.filter((x) => s.neuves.has(x.cle)) : [];
+  if (neuves.length) await pousser(c, d.alertes, d.magasin, EQUIPE, grouper(neuves, 'La plateforme', '/#pilotage/plateforme', (n) => `${pluriel(n)} à voir.`));
+  return e;
+}
+
 /** Après un geste : l'autre côté est prévenu. Une alerte ratée ne fait jamais échouer le geste. */
 export async function apresGeste(c: Contexte, d: DependancesCoulisses, x: Candidat, parEquipe: boolean): Promise<void> {
   if (!d.alertes) return;
@@ -115,6 +140,7 @@ export async function passage(deps: DependancesHttp): Promise<{ candidats: numbe
     const l = (await listerATraiter(deps.stockage, c.maintenant, d.magasin)).choses.flatMap((x) => deAgenda(x, c.maintenant)), s = await comparer(d.magasin, EQUIPE, 'alertes#agenda', l.map((x) => x.cle), c.maintenant), neuves = s ? l.filter((x) => s.neuves.has(x.cle)) : [];
     if (neuves.length) await pousser(c, a, d.magasin, EQUIPE, grouper(neuves, 'Hors Filtre', '/#a-traiter', (n) => `${pluriel(n)} à traiter.`)); // l'e-mail existe déjà pour les échanges
   });
+  if (deps.veille) await essayer(async () => { await veiller(c, d, deps.veille!); });
   for (let i = 0; i < actifs.length; i += 5) await Promise.all(actifs.slice(i, i + 5).map(async (x) => { await essayer(() => prevenirEquipe(c, d, a, x, true)); if (x.inviteLe) await essayer(() => prevenirCandidat(c, d, a, x, true)); }));
   deps.journal?.({ niveau: 'info', evenement: 'alertes_passage', candidats: actifs.length, echecs });
   return { candidats: actifs.length, echecs };

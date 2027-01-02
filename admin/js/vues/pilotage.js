@@ -3,12 +3,17 @@ import { creerHorloge } from '../horloge.js';
 import { RECHERCHES, dateCourte } from '../mots.js';
 import { chiffre, duree, legendePassage, nomsCibles, pluriel, tauxAffiche } from '../mots-pilotage.js';
 import { heureTexte } from '../paris.js';
+import { monter as monterPlateforme } from './plateforme.js';
 
 const RELIRE_MS = 5 * 60_000;
 const calme = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const pourcent = (x) => (x.sur ? Math.min(100, (x.restent / x.sur) * 100) : 0);
 
-export async function monter(el, ctx) {
+/** `#pilotage` : les visiteurs. `#pilotage/plateforme` : la machine. Deux questions, jamais mélangées. */
+export const choisirPage = (page) => h('nav', { class: 'deux-pages', 'aria-label': 'Pilotage' }, [['', 'Les visiteurs'], ['/plateforme', 'La plateforme']].map(([x, nom]) => h('a', { href: `#pilotage${x}`, 'aria-current': x === page ? 'page' : null }, nom)));
+
+export async function monter(el, ctx, detail = '') {
+  if (detail === 'plateforme') return monterPlateforme(el, ctx, choisirPage('/plateforme'));
   let horloge, premiere = true, ouvert = -1;
 
   async function relire() {
@@ -17,6 +22,7 @@ export async function monter(el, ctx) {
     horloge?.arreter();
     horloge = sante(p);
     el.replaceChildren(
+      choisirPage(''),
       h('div', { class: 'tete' }, h('h2', { class: 'grand' }, p.titre), h('p', { class: 'sous' }, p.sous)),
       h('div', { class: 'colonnes' },
         h('div', {}, p.conseil ? conseil(p.conseil) : null, passages(p), origines(p), details(p)),

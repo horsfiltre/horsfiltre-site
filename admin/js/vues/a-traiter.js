@@ -12,7 +12,7 @@ const grand = matchMedia('(min-width: 980px)');
 const calme = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const attendre = (ms) => new Promise((ok) => setTimeout(ok, calme() ? 0 : ms));
 const vibrer = (v) => { try { navigator.vibrate?.(v); } catch { /* sans vibreur */ } };
-const cleDe = (c) => (!c ? '' : c.type === 'tache' ? `${c.tache.quoi}:${c.tache.candidatId}:${c.tache.candidatureId ?? c.tache.titre ?? ''}` : `${c.type}:${c.reservation?.id ?? ''}`);
+const cleDe = (c) => (!c ? '' : c.type === 'tache' ? `${c.tache.quoi}:${c.tache.candidatId}:${c.tache.candidatureId ?? c.tache.titre ?? ''}` : c.type === 'plateforme' ? `plateforme:${c.plateforme.cle}` : `${c.type}:${c.reservation?.id ?? ''}`);
 const phraseTache = (t) => `${t.titre ? `${t.titre}. ` : ''}${quoiFaire(t)}.`;
 
 export async function monter(el, ctx) {
@@ -44,7 +44,7 @@ export async function monter(el, ctx) {
     while (lignes.length < n) ligne();
     while (lignes.length > n) lignes.pop().bouton.remove();
     lignes.forEach((l, i) => {
-      const c = choses[i] ?? null, t = c?.tache, texte = t ? phraseTache(t) : c ? phrase(c, prochainLibre) : '', nom = t ? t.prenom : c ? (c.reservation?.prenom ?? 'Agenda') : '';
+      const c = choses[i] ?? null, t = c?.tache, texte = t ? phraseTache(t) : c?.plateforme ? c.plateforme.phrase : c ? phrase(c, prochainLibre) : '', nom = t ? t.prenom : c?.plateforme ? 'Plateforme' : c ? (c.reservation?.prenom ?? 'Agenda') : '';
       const change = cleDe(l.chose) !== cleDe(c);
       l.chose = c;
       l.bouton.className = `rang${c ? '' : ' vide'}${c?.urgent ? ' urgent' : ''}${c && cleDe(c) === ouverte ? ' ici' : ''}`;
@@ -53,7 +53,7 @@ export async function monter(el, ctx) {
       l.bouton.setAttribute('aria-label', c ? `${nom}. ${c.reservation ? `${libelleJour(c.reservation.debut)}. ` : ''}${texte}` : 'Ligne vide');
       const coupe = nom.length > 15 ? `${nom.slice(0, 14)}…` : nom;
       setTimeout(() => {
-        l.jour.vers(c ? (t ? motJour(t.depuis) : c.reservation ? motJour(c.reservation.debut) : '7 JOURS') : ' ', change ? 5 : 1);
+        l.jour.vers(c ? (t ? motJour(t.depuis) : c.reservation ? motJour(c.reservation.debut) : c.plateforme ? 'AUJ.' : '7 JOURS') : ' ', change ? 5 : 1);
         l.nom.vers(c ? coupe.toLocaleUpperCase('fr') : ' ', change ? 6 : 1);
       }, calme() ? 0 : i * 110);
     });
@@ -170,6 +170,7 @@ export async function monter(el, ctx) {
       acces,
       tache: () => { const t = c.tache; return { haut: t.prenom, titre: t.titre ? `${t.titre}. ${quoiFaire(t)}.` : `${quoiFaire(t)}.`, corps: [faits(t.poste && ['Poste', t.poste], [aUneHeure(t) ? 'Le' : 'Depuis', depuis(t)])],
         pied: [h('a', { class: 'principal', href: adresse(t.candidatId, t) }, geste(t)), t.candidatureId ? second('Plus tard, dans deux heures', (e) => regler(c, e.currentTarget, null, 'À tout à l’heure', { envoi: () => ctx.api.put(`/v1/admin/candidats/${t.candidatId}/m/candidatures/plus-tard`, { id: t.candidatureId }) })) : null] }; },
+      plateforme: () => ({ haut: c.plateforme.nom, titre: c.plateforme.phrase, corps: [c.plateforme.faire ? h('p', { class: 'sous' }, c.plateforme.faire) : null], pied: [h('a', { class: 'principal', href: '#pilotage/plateforme' }, 'Voir la plateforme')] }),
       nouvelle: () => ({ haut: 'Nouvelle réservation', titre: `${r.prenom}, ${libelleJour(r.debut)} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [principal('C’est vu', (e) => regler(c, e.currentTarget, { vue: true }, 'Vu')), annuler(r)] }),
       echange: () => ({ haut: quand, titre: Date.parse(r.debut) <= Date.now() ? `${r.prenom} est avec vous.` : `${r.prenom}, ${motJour(r.debut) === 'AUJ.' ? 'aujourd’hui' : 'demain'} à ${heureTexte(r.debut)}.`, corps: personne(),

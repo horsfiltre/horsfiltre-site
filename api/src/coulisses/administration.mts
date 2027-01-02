@@ -31,6 +31,14 @@ export async function tachesDeTous(c: Contexte, d: DependancesCoulisses) {
   return trierTaches((await Promise.all(actifs.map(async (x) => (await aFaire(c, d, x)).map((t) => ({ ...t, candidatId: x.id, prenom: x.prenom }))))).flat());
 }
 
+/** Le plus gros consommateur d'abord, pour ce mois-ci et le précédent. */
+export async function quiUtilise(c: Contexte, d: DependancesCoulisses) {
+  const avant = new Date(Date.UTC(c.maintenant.getUTCFullYear(), c.maintenant.getUTCMonth() - 1, 1)), zero = { fichiers: 0, octets: 0, voix: 0 };
+  const lire = async (id: string, mois: Date) => { const u = (await rayon(d.magasin, id, 'messages').lire<{ candidat?: Usage; equipe?: Usage }>(cleUsage(mois)))?.valeur; return { candidat: u?.candidat ?? zero, equipe: u?.equipe ?? zero }; };
+  const l = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ id: x.id, prenom: x.prenom, mois: await lire(x.id, c.maintenant), avant: await lire(x.id, avant) })));
+  return l.filter((x) => [x.mois, x.avant].some((m) => m.candidat.fichiers + m.equipe.fichiers)).sort((a, b) => b.mois.candidat.octets + b.mois.equipe.octets - a.mois.candidat.octets - a.mois.equipe.octets);
+}
+
 export const ROUTES_ADMIN_COULISSES: Route[] = [
   route('GET', 'candidats', 'admin_candidats', async (c, d) => {
     const rang = (x: { aFaire: Tache[] }) => (x.aFaire[0] ? PRIORITES.indexOf(x.aFaire[0].quoi) : PRIORITES.length);
@@ -38,12 +46,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
   }),
   // Aucun quota : on regarde. Le plus gros consommateur d'abord, pour ce mois-ci et le précédent.
-  route('GET', 'usage', 'admin_usage', async (c, d) => {
-    const avant = new Date(Date.UTC(c.maintenant.getUTCFullYear(), c.maintenant.getUTCMonth() - 1, 1)), zero = { fichiers: 0, octets: 0, voix: 0 };
-    const lire = async (id: string, mois: Date) => { const u = (await rayon(d.magasin, id, 'messages').lire<{ candidat?: Usage; equipe?: Usage }>(cleUsage(mois)))?.valeur; return { candidat: u?.candidat ?? zero, equipe: u?.equipe ?? zero }; };
-    const l = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ id: x.id, prenom: x.prenom, mois: await lire(x.id, c.maintenant), avant: await lire(x.id, avant) })));
-    return json(200, l.filter((x) => [x.mois, x.avant].some((m) => m.candidat.fichiers + m.equipe.fichiers)).sort((a, b) => b.mois.candidat.octets + b.mois.equipe.octets - a.mois.candidat.octets - a.mois.equipe.octets));
-  }),
+  route('GET', 'usage', 'admin_usage', async (c, d) => json(200, await quiUtilise(c, d))),
   route('GET', 'alertes', 'admin_alertes', async (_c, d) => etatAlertes(d)),
   route('POST', 'alertes', 'admin_alertes_appareil', (c, d) => abonner(c, d, null)),
   route('POST', 'alertes/retrait', 'admin_alertes_retrait', (c, d) => retirer(c, d, null)),

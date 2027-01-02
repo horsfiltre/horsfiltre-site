@@ -1,6 +1,7 @@
 // Socle commun aux routes publiques (http.mts) et d'administration (admin.mts) : types, réponses, erreurs, CORS.
 import { ErreurMetier, type Reservation, type Stockage } from '../../shared/src/index.mts';
 import type { DependancesCoulisses } from './coulisses/noyau.mts';
+import type { Veille } from './coulisses/alertes.mts';
 import type { Sante } from './pilotage.mts';
 import type { Mesure } from './posthog.mts';
 import type { VerificationTurnstile } from './turnstile.mts';
@@ -51,6 +52,8 @@ export type DependancesHttp = {
   mesure?: () => Promise<Mesure | undefined>;
   /** Ce que la surveillance a vu. */
   sante?: () => Promise<Sante | undefined>;
+  /** La veille de toute la plateforme : ce qu'Amazon mesure, et ce qui sonne. Absente : l'écran le dit. */
+  veille?: Veille | undefined;
   /** Journal structuré. Ne reçoit jamais d'adresse e-mail, de prénom ni de numéro de téléphone. */
   journal?: (evenement: Record<string, unknown>) => void;
 };

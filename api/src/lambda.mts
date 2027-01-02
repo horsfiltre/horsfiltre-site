@@ -14,6 +14,8 @@ import { motifErreur } from './motif-erreur.mts';
 import { creerNotifications } from './notifications.mts';
 import { envoyerBilan } from './bilans.mts';
 import { creerObservation } from './observation.mts';
+import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
+import { lireCibles, mesurer } from './veille-aws.mts';
 import { executerRappels } from './rappels.mts';
 import { adresseVisiteur } from './reseau.mts';
 import { traiterRetour } from './retours.mts';
@@ -221,6 +223,7 @@ export async function creerDependances(config: Configuration, injections: Inject
   const envoyer = config.courriel && (injections.envoyeur ?? creerEnvoyeurSes(new SESv2Client({}), { expediteur: config.courriel.expediteur, ensemble: config.courriel.ensemble, maintenant }));
   // Sans e-mail, pas d'invitation possible : les Coulisses restent fermées plutôt qu'à moitié ouvertes.
   const vapid = vapidDe(secrets.jeton, `mailto:${config.courriel?.expediteur ?? 'contact@horsfiltre.fr'}`);
+  const cibles = lireCibles(process.env.VEILLE);
   const coulisses = config.coulisses && envoyer && {
     magasin: new MagasinDynamoDB(creerClientDocument({}), config.nomTable),
     portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
@@ -251,6 +254,7 @@ export async function creerDependances(config: Configuration, injections: Inject
     journal,
     ...(coulisses ? { coulisses, originesCoulisses: [config.coulisses!.url] } : {}),
     ...(injections.observation ?? {}),
+    ...(cibles ? { veille: { budget: cibles.budget, mesurer: (quand: Date) => mesurer(new CloudWatchClient({}), cibles, quand) } } : {}),
   };
 }
 
