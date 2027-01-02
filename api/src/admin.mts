@@ -25,6 +25,7 @@ import { lirePilotage } from './pilotage.mts';
 import { lireVeille } from './coulisses/alertes.mts';
 import { aSignaler } from './veille.mts';
 import { quiUtilise } from './coulisses/administration.mts';
+import { effaces } from './coulisses/effacement.mts';
 import { FORMAT_LIEN_MEET } from './amorcage.mts';
 import { ENTETES_COMMUNS, FORMAT_DATE, ID, depuisErreurMetier, json, lireJson, prevenir, probleme, type Contexte, type Reponse, type Requete, type Route } from './commun.mts';
 
@@ -376,7 +377,9 @@ export const ROUTES_ADMIN: Route[] = [
   }),
 
   route('GET', chemin('a-traiter'), 'admin_a_traiter', async (c) => {
-    const { choses, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
+    const { choses: toutes, prochainLibre } = await listerATraiter(c.deps.stockage, c.maintenant, c.deps.coulisses?.magasin);
+    // Une personne effacée n'attend plus son accès, même si la réservation de son premier échange n'est pas encore partie.
+    const partis = c.deps.coulisses && toutes.some((x) => x.type === 'acces') ? await effaces(c.deps.coulisses) : new Set<string>(), choses = toutes.filter((x) => x.type !== 'acces' || !partis.has(x.reservation!.id));
     auditer(c, 'a_traiter_consulte');
     // Les candidats de tout le monde, mélangés : la fiche de chacun, elle, ne montre que lui.
     const taches = c.deps.coulisses ? await tachesDeTous(c, c.deps.coulisses) : [], reservations = choses.map((x) => ({ type: x.type, urgent: x.urgent, reservation: x.reservation ? vueReservation(x.reservation, c.maintenant) : null, accompagnant: x.accompagnant ? vueAccompagnant(x.accompagnant) : null }));

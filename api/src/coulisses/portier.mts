@@ -1,7 +1,7 @@
 // Le portier : qui peut entrer. Le reste des Coulisses ne connaît que cette interface ; Cognito est derrière, et pourrait être
 // remplacé sans toucher à un seul écran.
 import {
-  AdminCreateUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, CompleteWebAuthnRegistrationCommand, InitiateAuthCommand,
+  AdminCreateUserCommand, AdminDeleteUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, CompleteWebAuthnRegistrationCommand, InitiateAuthCommand,
   RespondToAuthChallengeCommand, StartWebAuthnRegistrationCommand, type CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 
@@ -11,6 +11,8 @@ export interface Portier {
   inviter(email: string): Promise<void>;
   suspendre(email: string): Promise<void>;
   rouvrir(email: string): Promise<void>;
+  /** Le compte et ses clés d'accès disparaissent. Faux s'il n'existait déjà plus : c'est aussi la preuve qu'il est parti. */
+  supprimer(email: string): Promise<boolean>;
   /** Envoie un code, ou demande une clé d'accès. Une adresse inconnue donne la même réponse qu'une adresse connue. */
   commencer(email: string, avec: 'code' | 'cle'): Promise<Defi | undefined>;
   /** Rend le jeton d'accès, `undefined` si le code ou la clé est refusé. */
@@ -33,6 +35,7 @@ export function portierCognito(client: Pick<CognitoIdentityProviderClient, 'send
     },
     async suspendre(email) { await client.send(new AdminDisableUserCommand(compte(email))); },
     async rouvrir(email) { await client.send(new AdminEnableUserCommand(compte(email))); },
+    async supprimer(email) { try { await client.send(new AdminDeleteUserCommand(compte(email))); return true; } catch (e) { if ((e as Error)?.name === 'UserNotFoundException') return false; throw e; } },
     async commencer(email, avec) {
       const defi = avec === 'code' ? 'EMAIL_OTP' : 'WEB_AUTHN';
       try {

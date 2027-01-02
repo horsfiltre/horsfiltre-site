@@ -4,7 +4,7 @@
 // personne ne peut le relire. On regarde alors ce qu'il est VRAIMENT (ses premiers octets, pas son nom), puis on le range sous
 // une autre clé : ce qui a été vérifié ne peut plus être remplacé. Un document attend en plus l'analyse antivirus.
 import { createHash, randomBytes } from 'node:crypto';
-import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, GetObjectTaggingCommand, type S3Client } from '@aws-sdk/client-s3';
+import { CopyObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, GetObjectTaggingCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
@@ -46,6 +46,9 @@ export interface Coffre {
   adresse(cle: string, type: string, telecharger?: string): Promise<string>;
   analyse(cle: string): Promise<'attente' | 'sain' | 'refuse'>;
   supprimer(cle: string): Promise<void>;
+  lister(prefixe: string, max?: number): Promise<string[]>;
+  /** Plusieurs d'un coup, mille au plus. Si un seul résiste, l'erreur le dit : un fichier oublié n'est jamais compté comme effacé. */
+  vider(cles: readonly string[]): Promise<void>;
 }
 
 export class CoffreS3 implements Coffre {
@@ -74,6 +77,21 @@ export class CoffreS3 implements Coffre {
     return !v ? 'attente' as const : v === 'NO_THREATS_FOUND' ? 'sain' as const : 'refuse' as const; // illisible ou protégé : on ne l'ouvre pas non plus
   }
   async supprimer(cle: string) { await this.s3.send(new DeleteObjectCommand({ Bucket: this.seau, Key: cle })); }
+  async lister(prefixe: string, max = Infinity) {
+    const tout: string[] = [];
+    let suite: string | undefined;
+    do {
+      const r = await this.s3.send(new ListObjectsV2Command({ Bucket: this.seau, Prefix: prefixe, MaxKeys: Math.min(1000, max - tout.length), ...(suite ? { ContinuationToken: suite } : {}) }));
+      tout.push(...(r.Contents ?? []).map((o) => o.Key!));
+      suite = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (suite && tout.length < max);
+    return tout;
+  }
+  async vider(cles: readonly string[]) {
+    if (!cles.length) return;
+    const r = await this.s3.send(new DeleteObjectsCommand({ Bucket: this.seau, Delete: { Quiet: true, Objects: cles.map((Key) => ({ Key })) } }));
+    if (r.Errors?.length) throw Object.assign(new Error('coffre_effacement_partiel'), { name: r.Errors[0]!.Code ?? 'CoffreEffacementPartiel' });
+  }
 }
 
 export class CoffreMemoire implements Coffre {
@@ -86,7 +104,12 @@ export class CoffreMemoire implements Coffre {
   async adresse(cle: string, _type: string, telecharger?: string) { return `${this.base}/${cle}${telecharger ? '?telecharger' : ''}`; }
   async analyse(cle: string) { return this.objets.get(cle)?.analyse ?? 'attente'; }
   async supprimer(cle: string) { this.objets.delete(cle); }
+  async lister(prefixe: string, max = Infinity) { return [...this.objets.keys()].filter((k) => k.startsWith(prefixe)).sort().slice(0, max); }
+  async vider(cles: readonly string[]) { for (const k of cles) this.objets.delete(k); }
 }
+
+/** Tous les endroits du coffre qui n'appartiennent qu'à un candidat. Une nature de plus dans `TAILLES` s'y ajoute toute seule. */
+export const rangementsDe = (candidatId: string) => [...Object.keys(TAILLES), 'depot', 'collection'].map((d) => `${d}/${candidatId}/`);
 
 /**
  * Le coffre d'un seul candidat : aucune clé venue du navigateur ne peut en sortir.

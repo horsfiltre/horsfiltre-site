@@ -11,13 +11,15 @@ type Garde = { id: string; type: string; octets: number; le: string; l?: number;
 /** De la banque, on ne garde que l'adresse de ce qu'on a envoyé, pour le retrouver. */
 type Connu = { le: string; x: DeLaBanque; usage: Habitude };
 const PLACES = 8, PLACES_BANQUE = 12, CONNUS = 60;
+/** La marque d'une discussion dans les habitudes de l'équipe : huit signes, pas un nom. L'effacement d'un candidat la retire. */
+export const marqueDiscussion = (candidatId: string) => numero(candidatId).slice(0, 8);
 const parti = () => refuser('Ce sticker n’est plus dans votre collection.', 409, 'sticker_absent');
 
 export const gardeDe = (c: ContexteModule, qui: 'candidat' | 'equipe') => {
   const etagere = qui === 'equipe' ? c.commun : c.rayon, a = qui === 'equipe' ? `${c.accompagnantId}-` : '', debut = `st-${a}`, banque = `bk-${a}`;
   const lire = async (v: unknown) => (typeof v === 'string' && FORMAT_DEPOT.test(v) ? etagere.lire<Garde>(debut + v) : undefined);
   const poser = async <T,>(cle: string, faire: (avant: T | undefined) => T) => { for (let essai = 1; ; essai++) { const f = await etagere.lire<T>(cle); try { await etagere.ecrire<T>(cle, faire(f?.valeur), f?.version ?? 0); return; } catch (e) { if (!(e instanceof ErreurVersion) || essai === 5) throw e; } } };
-  const le = c.maintenant.toISOString(), sert = (h?: Habitude) => servir(h, c.maintenant, numero(c.candidat.id).slice(0, 8)); // une marque, pas un nom
+  const le = c.maintenant.toISOString(), sert = (h?: Habitude) => servir(h, c.maintenant, marqueDiscussion(c.candidat.id));
   return {
     async lister() {
       const { fichiers } = c, { preferes, autres } = classer((await etagere.lister<Garde>(debut)).map((f) => f.valeur), c.maintenant, PLACES), montrer = async ({ id, type, l, h }: Garde) => ({ id, ...(l && h ? { l, h } : {}), url: await fichiers.adresseGarde({ id, type }) });

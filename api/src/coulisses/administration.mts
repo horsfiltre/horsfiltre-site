@@ -7,6 +7,7 @@ import { MODULES } from './modules/index.mts';
 import { cleUsage, type Usage } from './modules/messages.mts';
 import { rayon } from './magasin.mts';
 import { abonner, etatAlertes, oublierAppareils, retirer } from './alertes.mts';
+import { ORIGINES, avancer, coffreManquant, commencer, effaces, inventorier, listerRecus, revoirEffacements } from './effacement.mts';
 
 const vue = (c: Candidat) => c;
 const auditer = (c: Contexte, action: string, cible: string) => c.deps.journal?.({ niveau: 'info', evenement: 'admin_action', action, acteur: c.req.identite?.sub, cible });
@@ -15,6 +16,10 @@ const route = (methode: string, fin: string, nom: string, traiter: (c: Contexte,
   traiter: async (c) => (c.deps.coulisses ? traiter(c, c.deps.coulisses) : probleme(404, 'route_inconnue', 'Cette adresse n’existe pas.')),
 });
 const introuvable = () => probleme(404, 'ressource_introuvable', 'Ressource introuvable.');
+/** Un dossier qu'on efface ne reçoit plus rien, même de l'équipe : sinon il ne serait jamais vide. */
+const enEffacement = () => probleme(409, 'effacement_en_cours', 'Ce dossier est en train d’être effacé.');
+/** Le prénom retapé se compare comme on le lit : ni la casse, ni l'apostrophe du clavier ne comptent. */
+const commeOnLeLit = (v: unknown) => (typeof v === 'string' ? v : '').normalize('NFC').replace(/['’]/g, '’').replace(/\s+/g, ' ').trim().toLocaleLowerCase('fr');
 
 /** L'e-mail d'abord, la date ensuite : « invité le » veut dire que le message est vraiment parti. */
 async function inviter(c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Reponse> {
@@ -41,6 +46,7 @@ export async function quiUtilise(c: Contexte, d: DependancesCoulisses) {
 
 export const ROUTES_ADMIN_COULISSES: Route[] = [
   route('GET', 'candidats', 'admin_candidats', async (c, d) => {
+    await revoirEffacements(c, d);
     const rang = (x: { aFaire: Tache[] }) => (x.aFaire[0] ? PRIORITES.indexOf(x.aFaire[0].quoi) : PRIORITES.length);
     const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
@@ -56,6 +62,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     const o = (corps.valeur ?? {}) as Record<string, unknown>, id = typeof o.reservationId === 'string' ? o.reservationId : '';
     const r = new RegExp(`^${ID}$`).test(id) ? await c.deps.stockage.lireReservation(id) : undefined;
     if (!r) return introuvable();
+    if ((await effaces(d)).has(id)) return probleme(409, 'dossier_efface', 'Ce dossier a été effacé. Pour revenir, cette personne réserve un nouvel échange.');
     if (r.issue !== 'accompagne') return probleme(409, 'pas_encore_accepte', 'Dites d’abord oui à cette personne.');
     const prenom = nettoyerPrenom(o.prenom ?? r.prenom), email = nettoyerEmail(o.email ?? r.email);
     const erreurs = { ...(prenom ? {} : { prenom: 'Indiquez son prénom.' }), ...(email && FORMAT_EMAIL_SIMPLE.test(email) ? {} : { email: 'Cette adresse n’a pas l’air juste.' }) };
@@ -68,6 +75,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
   ...['GET', 'POST', 'PUT', 'DELETE'].map((methode) => route(methode, `candidats/${ID}/m/([a-z][a-z-]{1,23})(/[\\w/-]{1,80})?`, 'admin_module', async (c, d) => {
     const [id, nom, chemin = ''] = c.parametres as [string, string, string?], f = await new Candidats(d.magasin).lire(id);
     if (!f) return introuvable();
+    if (f.valeur.effacement) return enEffacement();
     const m = (d.modules ?? MODULES).find((x) => x.id === nom), r = await executer(c, d, f.valeur, m, m?.equipe, `${methode} ${chemin}`, true);
     // Une page refaite pendant la frappe n'est pas une action : rien n'est encore envoyé.
     if (methode !== 'GET' && !/^\/(fabriquer|lire|vu|ecrit|lu|depot|impression\/morceau)$/.test(chemin) && !(methode === 'POST' && chemin === '/impression') && r.statut < 400) auditer(c, `coulisses_${nom}`, id);
@@ -76,6 +84,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
   route('POST', `candidats/${ID}/(invitation|suspension|reouverture)`, 'admin_acces', async (c, d) => {
     const [id, geste] = c.parametres as [string, string], candidats = new Candidats(d.magasin), f = await candidats.lire(id);
     if (!f) return introuvable();
+    if (f.valeur.effacement) return enEffacement();
     if (geste === 'invitation') return f.valeur.etat === 'suspendu' ? probleme(409, 'acces_suspendu', 'Rouvrez d’abord son accès.') : inviter(c, d, f.valeur);
     if (geste === 'suspension') {
       const apres = await candidats.modifier(id, { etat: 'suspendu' }); // le verrou d'abord, les appareils ensuite
@@ -90,4 +99,22 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
     auditer(c, 'acces_rouvert', id);
     return json(200, vue(apres!));
   }),
+  // ------------------------------------------------------------------------------------------------ effacer (ADR-0029)
+  route('GET', `candidats/${ID}/effacement`, 'admin_effacement', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, await inventorier(c, d, f.valeur)) : introuvable(); }),
+  // La même adresse demande, puis fait avancer. Le prénom n'est exigé que pour demander : une fois décidé, on termine.
+  route('POST', `candidats/${ID}/effacement`, 'admin_effacer', async (c, d) => {
+    const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
+    const id = c.parametres[0]!, deja = (await effaces(d)).has(id), o = (corps.valeur ?? {}) as Record<string, unknown>;
+    if (!deja) {
+      const f = await new Candidats(d.magasin).lire(id); if (!f) return introuvable();
+      const origine = ORIGINES.find((x) => x === o.origine), erreurs = { ...(origine ? {} : { origine: 'Dites qui le demande.' }), ...(commeOnLeLit(o.prenom) === commeOnLeLit(f.valeur.prenom) ? {} : { prenom: 'Ce n’est pas le prénom de ce dossier.' }) };
+      if (!origine || Object.keys(erreurs).length) return probleme(422, 'donnees_invalides', 'Rien n’est effacé.', { erreurs });
+      if (await coffreManquant(d, id)) return probleme(503, 'coffre_absent', 'Ses fichiers ne sont pas joignables en ce moment. Rien n’est effacé. Réessayez plus tard.');
+      await commencer(c, d, f.valeur, { origine, stickers: o.stickers === true });
+      auditer(c, 'effacement_demande', id);
+    }
+    // La demande ferme l'accès et compte, rien de plus : l'écran répond tout de suite, et montre la suite avancer.
+    return json(200, await (deja ? avancer(c, d, id) : avancer(c, d, id, 0)));
+  }),
+  route('GET', 'effacements', 'admin_effacements', async (c, d) => { await revoirEffacements(c, d); return json(200, (await listerRecus(d)).map(({ par, ...r }) => ({ ...r, parVous: Boolean(par) && par === c.req.identite?.sub, par: par?.slice(0, 8) ?? null }))); }),
 ];
