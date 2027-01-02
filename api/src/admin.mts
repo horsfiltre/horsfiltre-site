@@ -19,6 +19,7 @@ import {
   type Reservation,
 } from '../../shared/src/index.mts';
 import { Candidats } from './coulisses/candidats.mts';
+import { MagasinMemoire, parLots } from './coulisses/magasin.mts';
 import { listerATraiter } from './a-traiter.mts';
 import { tachesDeTous } from './coulisses/administration.mts';
 import { lirePilotage } from './pilotage.mts';
@@ -263,7 +264,7 @@ export const ROUTES_ADMIN: Route[] = [
     if (!periode.ok) return periode.reponse;
     const creneaux = await deps.stockage.listerCreneaux(periode.depuis, periode.jusqua);
     creneaux.sort((a, b) => a.debut.localeCompare(b.debut) || a.accompagnantId.localeCompare(b.accompagnantId));
-    const prenoms = deps.coulisses && creneaux.some((x) => x.candidatId) ? new Map((await new Candidats(deps.coulisses.magasin).lister()).map((x) => [x.id, x.prenom])) : new Map<string, string>();
+    const suivis = new Candidats(deps.coulisses?.magasin ?? new MagasinMemoire()), prenoms = new Map(await parLots([...new Set(creneaux.flatMap((x) => x.candidatId ?? []))], 50, async (id) => [id, (await suivis.lire(id))?.valeur.prenom] as const)); // seulement ceux de la période
     return json(200, creneaux.map((x) => ({ ...vueCreneau(x, maintenant), candidat: (x.candidatId && prenoms.get(x.candidatId)) || null })));
   }),
 

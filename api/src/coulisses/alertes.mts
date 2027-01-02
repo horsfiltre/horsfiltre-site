@@ -7,15 +7,17 @@ import { json, lireJson, probleme, type Contexte, type DependancesHttp, type Rep
 import type { Envoi, Envoyeur } from '../courriel.mts';
 import { motifErreur } from '../motif-erreur.mts';
 import { envoyerSurs, type Journal } from '../notifications.mts';
-import { Candidats, type Candidat } from './candidats.mts';
-import { ErreurVersion, type Magasin } from './magasin.mts';
+import { conflitsDe } from './agenda.mts';
+import { Candidats, LISTE, type Candidat } from './candidats.mts';
+import { ErreurVersion, parLots, type Magasin } from './magasin.mts';
 import { heureParis, quandDit } from './mots.mts';
 import { aSignaler, aveugler, compter, juger, lisible, suivre, type EtatVeille, type Mesures, type Voyant } from '../veille.mts';
-import { aFaire, nouvelles, type DependancesCoulisses, type Nouvelle, type Tache } from './noyau.mts';
+import type { DependancesCoulisses, Nouvelle, Tache } from './noyau.mts';
+import { CLE_RESUME, URGENT, actualiser, cleTache, heureDuCourriel, laisserDormir, moduleDe, regler, type Cote, type Vue } from './resume.mts';
 import { lireAbonnement, marqueDe, type Abonnement, type Alerte, type Poussee } from './pousser.mts';
 
 export type Alertes = { pousser: Poussee; clePublique: string; envoyer: Envoyeur; equipe: string; urlAdministration: string };
-const EQUIPE = 'EQUIPE', MINUTE = 60_000, ATTENTE_MS = 10 * MINUTE, APPAREILS_MAX = 5, tiroirDe = (id: string) => `CAND#${id}`;
+const EQUIPE = 'EQUIPE', MINUTE = 60_000, APPAREILS_MAX = 5, tiroirDe = (id: string) => `CAND#${id}`;
 const pluriel = (n: number) => `${n}\u00a0choses`;
 
 // ------------------------------------------------------------------------------------------------ les mots
@@ -25,11 +27,11 @@ export const MOTS: Record<Tache['quoi'], string> = {
   imminent: 'Rendez-vous maintenant', bloque: 'Bloqué sur son CV', urgence: 'Cherche une heure, entretien proche', relire: 'CV à relire', feu_vert: 'Feu vert à donner', deplacer: 'Rendez-vous pendant votre absence', demande: 'Attend une heure',
   message: 'Message à lire', offre: 'Offre à imprimer', patch: 'Patch à écrire', rendezvous: 'Rendez-vous pris', bilan: 'Ce qu’on retient, à écrire', entretien: 'Entretien à préparer',
 };
-const URGENT = new Set<Tache['quoi']>(['imminent', 'bloque', 'urgence', 'deplacer']), AVEC_HEURE = new Set<Tache['quoi']>(['imminent', 'deplacer', 'rendezvous', 'entretien']);
+const AVEC_HEURE = new Set<Tache['quoi']>(['imminent', 'deplacer', 'rendezvous', 'entretien']);
 const pageDe = (id: string, t: Tache) => `/#candidats/${id}/${t.candidatureId ?? (t.rendezVousId ? `rendez-vous/${t.rendezVousId}` : t.quoi === 'message' ? 'messages' : 'cv')}`;
 type Chose1 = { cle: string; urgent: boolean; titre: string; texte: string; url: string };
 const deTache = (c: Candidat, t: Tache, maintenant: Date): Chose1 => ({
-  cle: `${t.quoi}:${t.candidatureId ?? t.rendezVousId ?? t.titre ?? ''}:${t.depuis}`, urgent: URGENT.has(t.quoi), titre: c.prenom, url: pageDe(c.id, t),
+  cle: cleTache(t), urgent: URGENT.has(t.quoi), titre: c.prenom, url: pageDe(c.id, t),
   texte: `${t.titre ? `${t.titre}. ` : ''}${MOTS[t.quoi]}.${AVEC_HEURE.has(t.quoi) ? ` ${quandDit(t.depuis, maintenant)}.` : ''}`,
 });
 function deAgenda(x: Chose, maintenant: Date): Chose1[] {
@@ -63,7 +65,6 @@ async function pousser(c: Contexte, a: Alertes, m: Magasin, tiroir: string, x: C
   if (r.length) c.deps.journal?.({ niveau: r.includes('ok') ? 'info' : 'erreur', evenement: 'alerte_poussee', ok: r.filter((e) => e === 'ok').length, partis: r.filter((e) => e === 'parti').length, echecs: r.filter((e) => e === 'echec').length });
   return r.includes('ok');
 }
-const meilleures = (c: Record<string, Connue>, l: readonly Chose1[], t: number) => l.filter((x) => c[x.cle] && !c[x.cle]!.mail && (x.urgent || t - Date.parse(c[x.cle]!.le) >= ATTENTE_MS));
 
 // ------------------------------------------------------------------------------------------------ les e-mails
 
@@ -78,29 +79,55 @@ const ecrire = (c: Contexte, a: Alertes, type: string, id: string, envoi: Envoi)
 
 // ------------------------------------------------------------------------------------------------ prévenir
 
-/** `heure` : le passage régulier, le seul qui écrit les e-mails groupés. */
-async function prevenirEquipe(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, heure: boolean) {
-  const l = (await aFaire(c, d, x)).map((t) => deTache(x, t, c.maintenant)), s = await comparer(d.magasin, tiroirDe(x.id), 'alertes#equipe', l.map((y) => y.cle), c.maintenant);
-  if (!s) return;
-  const neuves = l.filter((y) => s.neuves.has(y.cle));
-  // Ce qui est urgent garde son e-mail de secours : s'il est encore là dans dix minutes, l'alerte n'a pas été vue.
-  if (neuves.length && await pousser(c, a, d.magasin, EQUIPE, grouper(neuves, x.prenom, `/#candidats/${x.id}`, (n) => `${pluriel(n)} vous attendent.`))) await s.regler(neuves.filter((y) => !y.urgent).map((y) => y.cle));
-  if (!heure) return;
-  const t = c.maintenant.getTime(), attente = l.filter((y) => { const k = s.connues[y.cle]; return k && !k.mail && t - Date.parse(k.le) >= ATTENTE_MS; });
-  if (attente.length && await s.regler(attente.map((y) => y.cle))) await ecrire(c, a, 'alerte_equipe', x.id, { a: a.equipe, ...courrier(attente.length === 1 ? `${x.prenom} : ${attente[0]!.texte}` : `${x.prenom} : ${pluriel(attente.length)} vous attendent`, attente.length === 1 ? [] : attente.map((y) => ({ titre: '', texte: y.texte })), { nom: 'Ouvrir', url: `${a.urlAdministration}${attente.length === 1 ? attente[0]!.url : `/#candidats/${x.id}`}` }, 'Les alertes sur votre téléphone se règlent dans « À traiter ».') });
+/** Un service d'alerte lent ne fait pas attendre celui qui vient d'écrire. Passé ce délai, l'envoi continue seul ; s'il se perd, l'e-mail de secours reste dû. */
+const PATIENCE_MS = 700;
+const auPlus = async (ms: number, p: Promise<void>): Promise<void> => { let t: NodeJS.Timeout | undefined; try { await Promise.race([p, new Promise<void>((ok) => { t = setTimeout(ok, ms); })]); } finally { clearTimeout(t); } };
+const noterEchec = (c: Contexte) => (e: unknown) => { c.deps.journal?.({ niveau: 'erreur', evenement: 'alerte_en_echec', erreur: e instanceof Error ? e.name : 'inconnue' }); };
+
+/** `heure` : le passage régulier, le seul qui écrit les e-mails groupés. `range` : le résumé est écrit, ce qui suit ne peut plus se perdre. */
+type Tour = { modules?: Iterable<string>; cotes: readonly Cote[]; heure: boolean; range?: () => Promise<void> };
+async function prevenir(c: Contexte, d: DependancesCoulisses, a: Alertes | undefined, x: Candidat, { modules = [], cotes, heure, range }: Tour): Promise<void> {
+  const t = c.maintenant.getTime(), qui = a ? cotes.filter((k) => k === 'equipe' || x.inviteLe) : []; let adresse: Promise<boolean> | undefined;
+  const joignable = () => (adresse ??= c.deps.stockage.adresseInjoignable(empreinteEmail(x.email)).then((non) => !non));
+  const v = await actualiser(c, d, x, {
+    modules, cotes: qui, agenda: heure,
+    async choisir({ resume: { connues }, taches, signaux }) {
+      const du = (cote: Cote, s: { cle: string; urgent?: true }) => { const k = connues[cote][s.cle]; return heure && qui.includes(cote) && typeof k === 'string' && heureDuCourriel(cote, s, k, t) <= t; };
+      // Un rendez-vous fixé s'écrit toujours, et tout de suite, avec de quoi l'ajouter au calendrier : c'est une trace, pas seulement une alerte.
+      const traces = qui.includes('candidat') ? signaux.filter((s) => s.agenda && typeof connues.candidat[s.cle] === 'string') : [], attente = signaux.filter((s) => !s.agenda && du('candidat', s));
+      return { equipe: taches.map(cleTache).filter((cle) => du('equipe', { cle })), candidat: [...traces, ...(attente.length && await joignable() ? attente : [])].map((s) => s.cle) };
+    },
+  });
+  await range?.();
+  if (!v || !a) return;
+  const pousses = [...(qui.includes('equipe') ? [() => verEquipe(c, d, a, x, v)] : []), ...(qui.includes('candidat') ? [() => verCandidat(c, d, a, x, v)] : [])];
+  if (qui.includes('candidat')) await ecrireTraces(c, d, a, x, v, joignable);
+  for (const f of pousses) await (heure ? f() : auPlus(PATIENCE_MS, f().catch(noterEchec(c))));
+  if (heure) await ecrireAttente(c, d, a, x, v);
 }
-async function prevenirCandidat(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, heure: boolean) {
-  const n: Nouvelle[] = await nouvelles(c, d, x), l = n.map((y): Chose1 => ({ cle: y.cle, urgent: Boolean(y.urgent), titre: y.titre, texte: y.texte, url: '/' })), s = await comparer(d.magasin, tiroirDe(x.id), 'alertes#candidat', l.map((y) => y.cle), c.maintenant);
-  if (!s) return;
-  const neuves = l.filter((y) => s.neuves.has(y.cle)), joignable = async () => !(await c.deps.stockage.adresseInjoignable(empreinteEmail(x.email))), fin = `${x.prenom}, tout est dans vos Coulisses.`, entrer = { nom: 'Ouvrir Les Coulisses', url: `${d.urlCoulisses}/` };
-  // Un rendez-vous fixé s'écrit toujours, avec de quoi l'ajouter au calendrier : c'est une trace, pas seulement une alerte.
-  for (const y of n.filter((z) => z.calendrier && s.connues[z.cle] && !s.connues[z.cle]!.mail)) if (await s.regler([y.cle]) && await joignable()) await ecrire(c, a, 'rendezvous_candidat', x.id, { a: x.email, ...courrier(`${y.titre} : ${y.texte}`, y.detail ? [{ titre: '', texte: y.detail }] : [], entrer, y.calendrier!.methode === 'PUBLISH' ? 'Vous pouvez déplacer ou annuler depuis Les Coulisses.' : 'Vous pouvez choisir une autre heure dans Les Coulisses.'), ics: y.calendrier! });
-  const aPousser = neuves.filter((y) => !n.find((z) => z.cle === y.cle)!.calendrier);
-  if (aPousser.length && await pousser(c, a, d.magasin, tiroirDe(x.id), grouper(aPousser, 'Les Coulisses', '/', (k) => `${pluriel(k)} vous attendent.`))) await s.regler(aPousser.map((y) => y.cle));
-  if (!heure) return;
-  // Sans téléphone prévenu : un seul e-mail, qui regroupe. Jamais la nuit, sauf pour un rendez-vous qui commence.
-  const h = heureParis(c.maintenant), attente = meilleures(s.connues, l, c.maintenant.getTime()).filter((y) => y.urgent || (h >= 8 && h < 21));
-  if (attente.length && await joignable() && await s.regler(attente.map((y) => y.cle))) await ecrire(c, a, 'alerte_candidat', x.id, { a: x.email, ...courrier(attente.length === 1 ? `${attente[0]!.titre} : ${attente[0]!.texte}` : `${pluriel(attente.length)} vous attendent`, attente.length === 1 ? [] : attente, entrer, fin) });
+const enChose = (y: Nouvelle): Chose1 => ({ cle: y.cle, urgent: Boolean(y.urgent), titre: y.titre, texte: y.texte, url: '/' });
+async function verEquipe(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, v: Vue): Promise<void> {
+  const neuves = v.taches.map((t) => deTache(x, t, c.maintenant)).filter((y) => v.neuves.equipe.has(y.cle));
+  // Ce qui est urgent garde son e-mail de secours : s'il est encore là dans dix minutes, l'alerte n'a pas été vue.
+  if (neuves.length && await pousser(c, a, d.magasin, EQUIPE, grouper(neuves, x.prenom, `/#candidats/${x.id}`, (n) => `${pluriel(n)} vous attendent.`))) await regler(c, d, x, 'equipe', neuves.filter((y) => !y.urgent).map((y) => y.cle));
+}
+async function verCandidat(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, v: Vue): Promise<void> {
+  const neuves = v.signaux.flatMap((s) => { const y = v.pleines.get(s.cle); return v.neuves.candidat.has(s.cle) && y && !y.calendrier ? [enChose(y)] : []; });
+  if (neuves.length && await pousser(c, a, d.magasin, tiroirDe(x.id), grouper(neuves, 'Les Coulisses', '/', (k) => `${pluriel(k)} vous attendent.`))) await regler(c, d, x, 'candidat', neuves.map((y) => y.cle));
+}
+const entrer = (d: DependancesCoulisses) => ({ nom: 'Ouvrir Les Coulisses', url: `${d.urlCoulisses}/` });
+async function ecrireTraces(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, v: Vue, joignable: () => Promise<boolean>): Promise<void> {
+  for (const s of v.signaux) {
+    const y = s.agenda && v.courriels.candidat.has(s.cle) ? v.pleines.get(s.cle) : undefined; if (!y?.calendrier || !(await joignable())) continue;
+    await ecrire(c, a, 'rendezvous_candidat', x.id, { a: x.email, ...courrier(`${y.titre} : ${y.texte}`, y.detail ? [{ titre: '', texte: y.detail }] : [], entrer(d), y.calendrier.methode === 'PUBLISH' ? 'Vous pouvez déplacer ou annuler depuis Les Coulisses.' : 'Vous pouvez choisir une autre heure dans Les Coulisses.'), ics: y.calendrier });
+  }
+}
+/** Sans téléphone prévenu : un seul e-mail par personne, qui regroupe. */
+async function ecrireAttente(c: Contexte, d: DependancesCoulisses, a: Alertes, x: Candidat, v: Vue): Promise<void> {
+  const eux = v.taches.map((t) => deTache(x, t, c.maintenant)).filter((y) => v.courriels.equipe.has(y.cle)), seule = eux.length === 1 ? eux[0]! : undefined;
+  if (eux.length) await ecrire(c, a, 'alerte_equipe', x.id, { a: a.equipe, ...courrier(seule ? `${x.prenom} : ${seule.texte}` : `${x.prenom} : ${pluriel(eux.length)} vous attendent`, seule ? [] : eux.map((y) => ({ titre: '', texte: y.texte })), { nom: 'Ouvrir', url: `${a.urlAdministration}${seule ? seule.url : `/#candidats/${x.id}`}` }, 'Les alertes sur votre téléphone se règlent dans « À traiter ».') });
+  const lui = v.signaux.flatMap((s) => { const y = !s.agenda && v.courriels.candidat.has(s.cle) ? v.pleines.get(s.cle) : undefined; return y ? [enChose(y)] : []; }), une = lui.length === 1 ? lui[0]! : undefined;
+  if (lui.length) await ecrire(c, a, 'alerte_candidat', x.id, { a: x.email, ...courrier(une ? `${une.titre} : ${une.texte}` : `${pluriel(lui.length)} vous attendent`, une ? [] : lui, entrer(d), `${x.prenom}, tout est dans vos Coulisses.`) });
 }
 
 // ------------------------------------------------------------------------------------------------ la plateforme elle-même
@@ -181,29 +208,54 @@ export async function veiller(c: Contexte, d: DependancesCoulisses, v: Veille): 
   return { etat: e, jointe };
 }
 
-/** Après un geste : l'autre côté est prévenu. Une alerte ratée ne fait jamais échouer le geste. */
-export async function apresGeste(c: Contexte, d: DependancesCoulisses, x: Candidat, parEquipe: boolean): Promise<void> {
-  if (!d.alertes) return;
-  try { await (parEquipe ? prevenirCandidat : prevenirEquipe)(c, d, d.alertes, x, false); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'alerte_en_echec', erreur: e instanceof Error ? e.name : 'inconnue' }); }
+/**
+ * Après un geste : le résumé suit, et l'autre côté est prévenu (`echo`). Une alerte ratée ne fait jamais échouer le geste : sa marque
+ * reste alors dans le dossier, et le passage suivant reprend.
+ */
+export async function apresGeste(c: Contexte, d: DependancesCoulisses, x: Candidat, g: { module: string; marque: string; parEquipe: boolean; echo: boolean }): Promise<void> {
+  try { await prevenir(c, d, d.alertes, x, { modules: [g.module], cotes: g.echo ? [g.parEquipe ? 'candidat' : 'equipe'] : [], heure: false, range: () => d.magasin.supprimer(tiroirDe(x.id), g.marque) }); } catch (e) { noterEchec(c)(e); }
 }
 /** Toutes les cinq minutes : ce que l'heure fait apparaître, et les e-mails de secours. Un candidat en panne n'arrête pas les autres. */
-export async function passage(deps: DependancesHttp): Promise<{ candidats: number; echecs: number }> {
-  const d = deps.coulisses, a = d?.alertes; if (!d || !a) return { candidats: 0, echecs: 0 };
+export async function passage(deps: DependancesHttp): Promise<{ candidats: number; ouverts: number; echecs: number }> {
+  const d = deps.coulisses, a = d?.alertes; if (!d || !a) return { candidats: 0, ouverts: 0, echecs: 0 };
   const neuf = (): Contexte => ({ deps, maintenant: deps.maintenant(), parametres: [], req: { methode: 'GET', chemin: '', requete: {}, entetes: {}, corps: null, idRequete: 'passage' } });
   const c = neuf(); let echecs = 0, jointe = true;
   const essayer = async (f: () => Promise<void>) => { try { await f(); } catch (e) { echecs++; deps.journal?.({ niveau: 'erreur', evenement: 'alerte_en_echec', erreur: e instanceof Error ? e.name : 'inconnue' }); } };
   // La veille d'abord : si les données ne répondent plus, c'est justement là qu'elle doit sonner.
   if (deps.veille) await essayer(async () => { jointe = false; jointe = (await veiller(c, d, deps.veille!)).jointe; });
-  const actifs = (await new Candidats(d.magasin).lister()).filter((x) => x.etat !== 'suspendu');
+  const ids = (await d.magasin.lister<{ id: string }>(LISTE)).map((f) => f.valeur.id);
   await essayer(async () => {
     const l = (await listerATraiter(deps.stockage, c.maintenant, d.magasin)).choses.flatMap((x) => deAgenda(x, c.maintenant)), s = await comparer(d.magasin, EQUIPE, 'alertes#agenda', l.map((x) => x.cle), c.maintenant), neuves = s ? l.filter((x) => s.neuves.has(x.cle)) : [];
     if (neuves.length) await pousser(c, a, d.magasin, EQUIPE, grouper(neuves, 'Hors Filtre', '/#a-traiter', (n) => `${pluriel(n)} à traiter.`)); // l'e-mail existe déjà pour les échanges
   });
-  for (let i = 0; i < actifs.length; i += 5) await Promise.all(actifs.slice(i, i + 5).map(async (x) => { await essayer(() => prevenirEquipe(c, d, a, x, true)); if (x.inviteLe) await essayer(() => prevenirCandidat(c, d, a, x, true)); }));
+  const aVoir = await dossiersAVoir(c, d, ids, essayer);
+  await parLots([...aVoir], 5, ([id, marques]) => essayer(async () => {
+    const x = (await new Candidats(d.magasin).lire(id))?.valeur; if (!x || x.effacement) return; // l'effacement vide aussi le résumé et ses marques
+    const oublier = async () => { for (const k of marques) await d.magasin.supprimer(tiroirDe(id), k); };
+    if (x.etat === 'suspendu') { await laisserDormir(c, d, x); await oublier(); return; }
+    await prevenir(c, d, a, x, { modules: marques.map((k) => moduleDe(k)!), cotes: ['equipe', 'candidat'], heure: true, range: oublier });
+  }));
   // La preuve qu'un passage est allé au bout, lue par la surveillance du site (guet.mts). Pas de preuve si la ligne qui réveille est coupée.
   if (deps.noterPassageAlertes && jointe) await essayer(() => deps.noterPassageAlertes!(c.maintenant.toISOString()));
-  deps.journal?.({ niveau: 'info', evenement: 'alertes_passage', candidats: actifs.length, echecs });
-  return { candidats: actifs.length, echecs };
+  deps.journal?.({ niveau: 'info', evenement: 'alertes_passage', candidats: ids.length, ouverts: aVoir.size, echecs });
+  return { candidats: ids.length, ouverts: aVoir.size, echecs };
+}
+/** Dossiers sans résumé (d'avant lui, ou perdus) : une tranche à chaque passage, tous en une heure. */
+const TRANCHES = 12, TRANCHE_MIN = 12;
+/**
+ * Les dossiers à rouvrir, et eux seuls : une échéance est venue, un geste a été coupé, ou l'agenda de l'équipe vient de gêner un rendez-vous.
+ * Ce qui échoue ici reste dû : le passage suivant le retrouve.
+ */
+async function dossiersAVoir(c: Contexte, d: DependancesCoulisses, ids: readonly string[], essayer: (f: () => Promise<void>) => Promise<void>): Promise<Map<string, string[]>> {
+  const r = new Map<string, string[]>(), voir = (id: string) => { let l = r.get(id); if (!l) { l = []; r.set(id, l); } return l; };
+  // Sans cette liste, le passage n'a rien fait : l'erreur sort, et aucune preuve de passage n'est laissée.
+  for (const { tiroir: ou, cle } of await d.magasin.echus(c.maintenant.toISOString())) { const l = voir(ou.slice(tiroirDe('').length)); if (moduleDe(cle) !== undefined) l.push(cle); }
+  await essayer(async () => { for (const x of await conflitsDe(c)) voir(x.candidatId!); });
+  await essayer(async () => {
+    const n = Math.max(TRANCHE_MIN, Math.ceil(ids.length / TRANCHES)), i = Math.floor(c.maintenant.getTime() / (5 * MINUTE)) % Math.max(1, Math.ceil(ids.length / n));
+    await parLots(ids.slice(i * n, (i + 1) * n).filter((id) => !r.has(id)), 25, async (id) => { if (!(await d.magasin.cles(tiroirDe(id), CLE_RESUME, 1)).length) voir(id); });
+  });
+  return r;
 }
 
 // ------------------------------------------------------------------------------------------------ les appareils

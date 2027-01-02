@@ -18,6 +18,7 @@ export const entretiens: ModuleServeur = {
   id: 'entretiens', etat: 'ouvert', lit: ['candidatures'],
   nouvelles: async (c) => (await liste(c)).entretiens.filter((e) => !e.retour && !e.finie).flatMap((e) => {
     const dans = Date.parse(e.debut) - c.maintenant.getTime(), un = (cle: string, texte: string, urgent = false) => ({ cle: `${cle}:${e.id}:${e.debut}`, titre: e.entreprise, texte, urgent });
+    for (const ecart of [-24 * HEURE, -65 * 60_000, 0, HEURE, 48 * HEURE]) c.revoir(Date.parse(e.debut) + ecart);
     if (dans <= 0) return dans < -HEURE && dans > -48 * HEURE ? [un('apres', 'Alors, cet entretien ? Trois touches suffisent.')] : [];
     return [e.questions ? un('questions', 'Vos questions sont prêtes. Répétez-les à voix haute.') : null, dans <= 65 * 60_000 ? un('heure', `Votre entretien commence bientôt. ${quandDit(e.debut, c.maintenant)}.`, true) : dans <= 24 * HEURE ? un('veille', `Votre entretien : ${quandDit(e.debut, c.maintenant)}.`) : null].filter((x) => x !== null);
   }),

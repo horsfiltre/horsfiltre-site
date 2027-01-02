@@ -43,8 +43,8 @@ async function vue(c: ContexteModule, equipe: boolean) {
 }
 /** Un entretien dans les trois jours, pour cette candidature ou n'importe laquelle. */
 async function presse(c: ContexteModule, candidatureId: string | null) {
-  const t = c.maintenant.getTime();
-  return (await c.autre('entretiens').lister<Entretien>('e-')).some(({ valeur: e }) => !e.retour && (!candidatureId || e.candidatureId === candidatureId) && Date.parse(e.debut) > t && Date.parse(e.debut) - t < 3 * JOUR);
+  const t = c.maintenant.getTime(), l = await c.autre('entretiens').lister<Entretien>('e-'); for (const { valeur: e } of l) { c.revoir(Date.parse(e.debut) - 3 * JOUR); c.revoir(Date.parse(e.debut)); }
+  return l.some(({ valeur: e }) => !e.retour && (!candidatureId || e.candidatureId === candidatureId) && Date.parse(e.debut) > t && Date.parse(e.debut) - t < 3 * JOUR);
 }
 async function pourQuoi(c: ContexteModule, o: Record<string, unknown>) {
   const type = Object.hasOwn(TYPES, String(o.type)) ? String(o.type) as Type : refuser('Choisissez un rendez-vous.'), regle = TYPES[type].pour, id = regle === 'aucune' || !o.candidatureId ? null : String(o.candidatureId);
@@ -150,6 +150,7 @@ export const rendezVous: ModuleServeur = {
   async nouvelles(c) {
     const t = c.maintenant.getTime(), { rendezvous: l } = await vue(c, false);
     return l.flatMap((r) => {
+      for (const ms of [...(r.debut ? [-JOUR, -65 * 60_000, 0].map((e) => Date.parse(r.debut!) + e) : []), ...(r.fin ? [Date.parse(r.fin)] : []), Date.parse(r.bougeLe) + 2 * JOUR, ...(r.bilan ? [Date.parse(r.bilan.le) + 2 * JOUR] : [])]) c.revoir(ms);
       const nom = [r.nom, r.entreprise].filter(Boolean).join(', '), un = (cle: string, texte: string, plus: Partial<Nouvelle> = {}): Nouvelle => ({ cle: `${cle}:${r.id}`, titre: nom, texte, ...plus }), recent = (iso: string) => t - Date.parse(iso) < 2 * JOUR;
       const agenda = (methode: 'PUBLISH' | 'CANCEL') => ({ methode, contenu: evenementIcs({ id: r.id, debut: r.debut!, fin: r.fin!, titre: `${nom}. Hors Filtre`, lieu: r.lien ?? '', description: `Avec ${r.prenom}. ${r.lien ?? ''}` }, c.maintenant, { methode, sequence: Math.floor(Date.parse(r.bougeLe) / 1000) }) });
       if (r.etat === 'propose') return [un(`propose-${r.propose[0]}`, r.avec ? `${r.avec.prenom} est libre pour vous. Choisissez une heure.` : `${c.accompagnant} vous propose des heures.`)];
@@ -167,6 +168,7 @@ export const rendezVous: ModuleServeur = {
     const t = c.maintenant.getTime(), l = (await tous(c)).map((f) => f.valeur); if (!l.length) return [];
     const [cand, vus] = await Promise.all([c.autre('candidatures').lister<Candidature>('c-'), c.rayon.lister<string>('v-')]), noms = new Map(cand.map((f) => [f.valeur.id, f.valeur.entreprise])), vuPour = new Map(vus.map((f) => [f.cle.slice(2), f.valeur])), genes = l.some((r) => r.creneaux.length && actif(r, t)) ? await c.agenda.genes() : new Set<string>();
     return Promise.all(l.flatMap((r): Promise<Tache>[] => {
+      if (r.etat === 'fixe') for (const ms of [Date.parse(r.debut!) - JOUR, Date.parse(r.debut!) - 2 * HEURE, Date.parse(r.fin!), Date.parse(r.fin!) + 30 * JOUR]) c.revoir(ms);
       const de = (quoi: Tache['quoi'], depuis: string): Tache => ({ quoi, depuis, candidatureId: null, rendezVousId: r.id, titre: [TYPES[r.type].nom, r.candidatureId ? noms.get(r.candidatureId) : null].filter(Boolean).join(', ') });
       if (r.etat === 'demande') return [presse(c, r.candidatureId).then((p) => de(p ? 'urgence' : 'demande', r.bougeLe))];
       if (r.etat !== 'fixe') return [];

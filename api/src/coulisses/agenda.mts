@@ -29,9 +29,10 @@ export function heures(creneaux: readonly Creneau[], places: 1 | 2, tenus: reado
   });
 }
 
-// Une seule lecture par requête, même quand « À traiter » passe chez tous les candidats.
-const connus = new WeakMap<Contexte, Promise<ReadonlySet<string>>>();
-const genesDe = (c: Contexte, stockage: Stockage) => { let p = connus.get(c); if (!p) { p = diagnostiquerConflits(stockage, c.maintenant).then((l) => new Set(l.flatMap((x) => (x.candidatId && x.reservationId ? [x.reservationId] : [])))); connus.set(c, p); } return p; };
+// Une seule lecture par requête, même quand la liste passe chez tous les candidats.
+const connus = new WeakMap<Contexte, Promise<Creneau[]>>();
+/** Les heures de rendez-vous de suivi où l'accompagnant n'est plus là. */
+export const conflitsDe = (c: Contexte): Promise<Creneau[]> => { let p = connus.get(c); if (!p) { p = diagnostiquerConflits(c.deps.stockage, c.maintenant).then((l) => l.filter((x) => x.candidatId && x.reservationId)); connus.set(c, p); } return p; };
 
 export function agendaDe(c: Contexte, candidat: Pick<Candidat, 'id' | 'accompagnantId'>): Agenda {
   const { stockage } = c.deps, t = c.maintenant.getTime();
@@ -46,6 +47,6 @@ export function agendaDe(c: Contexte, candidat: Pick<Candidat, 'id' | 'accompagn
     },
     rendre: (id, creneaux) => (creneaux.length ? stockage.deplacerCreneaux({ id, candidatId: candidat.id }, [], creneaux) : Promise.resolve()),
     async qui(id) { const a = await stockage.lireAccompagnant(id); return { prenom: a?.prenom ?? '', lien: a?.lienVisio ?? '' }; },
-    genes: () => genesDe(c, stockage),
+    genes: async () => new Set((await conflitsDe(c)).map((x) => x.reservationId!)),
   };
 }

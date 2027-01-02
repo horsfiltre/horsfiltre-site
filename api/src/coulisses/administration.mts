@@ -2,10 +2,11 @@
 import { FORMAT_EMAIL_SIMPLE, nettoyerEmail, nettoyerPrenom } from './saisie.mts';
 import { Candidats, Sessions, type Candidat } from './candidats.mts';
 import { ID, json, lireJson, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
-import { aFaire, executer, trierTaches, PRIORITES, type DependancesCoulisses, type Tache } from './noyau.mts';
+import { executer, trierTaches, PRIORITES, type DependancesCoulisses, type Tache } from './noyau.mts';
 import { MODULES } from './modules/index.mts';
 import { cleUsage, type Usage } from './modules/messages.mts';
-import { rayon } from './magasin.mts';
+import { parLots, rayon } from './magasin.mts';
+import { reveiller, tachesDe } from './resume.mts';
 import { abonner, etatAlertes, oublierAppareils, retirer } from './alertes.mts';
 import { ORIGINES, avancer, coffreManquant, commencer, effaces, inventorier, listerRecus, revoirEffacements } from './effacement.mts';
 
@@ -25,38 +26,45 @@ const commeOnLeLit = (v: unknown) => (typeof v === 'string' ? v : '').normalize(
 async function inviter(c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Reponse> {
   await d.portier.inviter(candidat.email);
   if (!(await d.inviter(candidat))) return probleme(502, 'courriel_non_envoye', 'L’accès est prêt, mais l’e-mail n’est pas parti. Réessayez dans un instant.');
+  await reveiller(d.magasin, candidat.id, c.maintenant);
   const apres = await new Candidats(d.magasin).modifier(candidat.id, { inviteLe: c.maintenant.toISOString() });
   auditer(c, 'acces_invite', candidat.id);
   return json(200, vue(apres!));
 }
 
+/** Un résumé à refaire relit un dossier entier : jamais tous à la fois dans la mémoire de la fonction. */
+const DOSSIERS_ENSEMBLE = 25;
 /** Tout ce qui attend l'équipe, chez tous les candidats, dans l'ordre de priorité. */
 export async function tachesDeTous(c: Contexte, d: DependancesCoulisses) {
   const actifs = (await new Candidats(d.magasin).lister()).filter((x) => x.etat !== 'suspendu');
-  return trierTaches((await Promise.all(actifs.map(async (x) => (await aFaire(c, d, x)).map((t) => ({ ...t, candidatId: x.id, prenom: x.prenom }))))).flat());
+  return trierTaches((await parLots(actifs, DOSSIERS_ENSEMBLE, async (x) => (await tachesDe(c, d, x)).map((t) => ({ ...t, candidatId: x.id, prenom: x.prenom })))).flat());
 }
 
 /** Le plus gros consommateur d'abord, pour ce mois-ci et le précédent. */
 export async function quiUtilise(c: Contexte, d: DependancesCoulisses) {
   const avant = new Date(Date.UTC(c.maintenant.getUTCFullYear(), c.maintenant.getUTCMonth() - 1, 1)), zero = { fichiers: 0, octets: 0, voix: 0 };
   const lire = async (id: string, mois: Date) => { const u = (await rayon(d.magasin, id, 'messages').lire<{ candidat?: Usage; equipe?: Usage }>(cleUsage(mois)))?.valeur; return { candidat: u?.candidat ?? zero, equipe: u?.equipe ?? zero }; };
-  const l = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ id: x.id, prenom: x.prenom, mois: await lire(x.id, c.maintenant), avant: await lire(x.id, avant) })));
+  const l = await parLots(await new Candidats(d.magasin).lister(), 50, async (x) => ({ id: x.id, prenom: x.prenom, mois: await lire(x.id, c.maintenant), avant: await lire(x.id, avant) }));
   return l.filter((x) => [x.mois, x.avant].some((m) => m.candidat.fichiers + m.equipe.fichiers)).sort((a, b) => b.mois.candidat.octets + b.mois.equipe.octets - a.mois.candidat.octets - a.mois.equipe.octets);
 }
+
+const avecTaches = async (c: Contexte, d: DependancesCoulisses, x: Candidat) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await tachesDe(c, d, x) });
 
 export const ROUTES_ADMIN_COULISSES: Route[] = [
   route('GET', 'candidats', 'admin_candidats', async (c, d) => {
     await revoirEffacements(c, d);
     const rang = (x: { aFaire: Tache[] }) => (x.aFaire[0] ? PRIORITES.indexOf(x.aFaire[0].quoi) : PRIORITES.length);
-    const tous = await Promise.all((await new Candidats(d.magasin).lister()).map(async (x) => ({ ...vue(x), aFaire: x.etat === 'suspendu' ? [] : await aFaire(c, d, x) })));
+    const tous = await parLots(await new Candidats(d.magasin).lister(), DOSSIERS_ENSEMBLE, (x) => avecTaches(c, d, x));
     return json(200, tous.sort((a, b) => rang(a) - rang(b) || b.creeLe.localeCompare(a.creeLe)));
   }),
+  /** Un seul dossier, sans lire les autres. */
+  route('GET', `candidats/${ID}`, 'admin_candidat', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, await avecTaches(c, d, f.valeur)) : introuvable(); }),
   // Aucun quota : on regarde. Le plus gros consommateur d'abord, pour ce mois-ci et le précédent.
   route('GET', 'usage', 'admin_usage', async (c, d) => json(200, await quiUtilise(c, d))),
   route('GET', 'alertes', 'admin_alertes', async (_c, d) => etatAlertes(d)),
   route('POST', 'alertes', 'admin_alertes_appareil', (c, d) => abonner(c, d, null)),
   route('POST', 'alertes/retrait', 'admin_alertes_retrait', (c, d) => retirer(c, d, null)),
-  route('GET', `candidats/${ID}/a-faire`, 'admin_a_faire', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, f.valeur.etat === 'suspendu' ? [] : await aFaire(c, d, f.valeur)) : introuvable(); }),
+  route('GET', `candidats/${ID}/a-faire`, 'admin_a_faire', async (c, d) => { const f = await new Candidats(d.magasin).lire(c.parametres[0]!); return f ? json(200, (await avecTaches(c, d, f.valeur)).aFaire) : introuvable(); }),
   route('POST', 'candidats', 'admin_ouvrir_acces', async (c, d) => {
     const corps = lireJson(c.req); if (!corps.ok) return corps.reponse;
     const o = (corps.valeur ?? {}) as Record<string, unknown>, id = typeof o.reservationId === 'string' ? o.reservationId : '';
@@ -95,6 +103,7 @@ export const ROUTES_ADMIN_COULISSES: Route[] = [
       return json(200, vue(apres!));
     }
     await d.portier.rouvrir(f.valeur.email);
+    await reveiller(d.magasin, id, c.maintenant);
     const apres = await candidats.modifier(id, { etat: f.valeur.premiereVisite ? 'actif' : 'invite' });
     auditer(c, 'acces_rouvert', id);
     return json(200, vue(apres!));

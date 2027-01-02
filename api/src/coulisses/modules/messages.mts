@@ -26,7 +26,8 @@ type Vu = Omit<Message, 'garde' | 'piece'> & { garde?: true; piece?: Omit<Piece,
 type Lu = Partial<Record<Qui, string>>;
 /** KLIPY interdit de se faire une collection de ses contenus : on ne retient rien tant qu'elle n'a pas dit oui par écrit. */
 const retenirLaBanque = () => process.env.BANQUE_RETENIR === 'oui';
-const GARDES = 400, SIGNES = 4000, ECRIT_MS = 7000;
+/** Sans demande précise, les 400 derniers, comme avant les pages. Une réponse reste loin des 6 Mo d'une fonction Amazon, même en emojis. */
+const GARDES = 400, OCTETS_PAR_PAGE = 3 * 1024 * 1024, SIGNES = 4000, ECRIT_MS = 7000;
 const FORMAT_HEURE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const FORMAT_ID = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[\w-]{8,40}$/;
 const EMOJI = /^(?=.{1,24}$)(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u20e3#*0-9]|[\u{e0020}-\u{e007f}])+$/u;
@@ -74,11 +75,19 @@ const avancer = (c: ContexteModule) => changer<{ le: string }>(c, 'fil', () => (
 const sien = (qui: Qui) => {
   const autre: Qui = qui === 'candidat' ? 'equipe' : 'candidat';
   const montrer = ({ garde, piece, ...m }: Message): Vu => { const { fichier: _cle, ...p } = { fichier: '', ...piece }; return { ...m, ...(piece ? { piece: p as Vu['piece'] } : {}), ...(garde?.[qui] ? { garde: true as const } : {}) }; };
-  const tout = async ({ rayon }: ContexteModule) => {
-    const fil = await rayon.lire('fil'); // avant les messages : ce qui arrive pendant la lecture sera relu
-    const [m, lu] = await Promise.all([rayon.lister<Message>('m-'), rayon.lire<Lu>('lu')]);
-    const messages = m.map((f) => montrer(f.valeur)).slice(-GARDES), jusqua = lu?.valeur[qui] ?? '';
-    return { messages, nouveaux: messages.filter((x) => x.de !== qui && !x.supprime && x.le > jusqua).length, repere: fil?.version ?? 0, lu: jusqua, vu: lu?.valeur[autre] ?? null };
+  /** Une page, du plus ancien au plus récent. `suite` : le curseur à redonner en `avant` pour lire plus haut ; absent, on est au début. */
+  const page = async ({ rayon, requete }: ContexteModule, avant?: string) => {
+    const n = Number(requete.nombre ?? GARDES), max = Number.isInteger(n) && n >= 1 && n <= GARDES ? n : refuser(`Demandez entre 1 et ${GARDES} messages.`);
+    const l = await rayon.derniers<Message>('m-', { max: max + 1, ...(avant ? { avant } : {}) }), messages: Vu[] = []; let octets = 0;
+    for (const { valeur } of l.slice(0, max)) { const m = montrer(valeur); octets += Buffer.byteLength(JSON.stringify(m)); if (messages.length && octets > OCTETS_PAR_PAGE) break; messages.unshift(m); }
+    return { messages, suite: messages.length < l.length ? messages[0]!.id : null };
+  };
+  /** Ce que l'autre a écrit depuis la dernière lecture, sans relire la conversation. Au-delà de 400, on ne compte plus. */
+  const nonLus = async ({ rayon }: ContexteModule) => { const jusqua = (await rayon.lire<Lu>('lu'))?.valeur[qui] ?? ''; return (await rayon.derniers<Message>('m-', { max: GARDES, depuis: jusqua })).map((f) => f.valeur).filter((x) => x.de !== qui && !x.supprime && x.le > jusqua).reverse(); };
+  const tout = async (c: ContexteModule) => {
+    const fil = await c.rayon.lire('fil'); // avant les messages : ce qui arrive pendant la lecture sera relu
+    const [p, nouveaux, lu] = await Promise.all([page(c), nonLus(c), c.rayon.lire<Lu>('lu')]);
+    return { ...p, nouveaux: nouveaux.length, repere: fil?.version ?? 0, lu: lu?.valeur[qui] ?? '', vu: lu?.valeur[autre] ?? null };
   };
   /** Un geste sur un message qui existe, puis l'autre écran le voit. */
   const sur = async (c: ContexteModule, aMoi: boolean, faire: (m: Message, o: Record<string, unknown>) => Message) => {
@@ -92,7 +101,10 @@ const sien = (qui: Qui) => {
     return montrer(m!);
   };
   return {
-    'GET ': tout,
+    nonLus,
+    routes: {
+    /** `?nombre=50` : les 50 derniers. `?avant=<suite>` : ceux d'avant, et rien d'autre. */
+    'GET ': async (c: ContexteModule): Promise<unknown> => (c.requete.avant === undefined ? tout(c) : page(c, FORMAT_ID.test(c.requete.avant) ? c.requete.avant : refuser('Rechargez la conversation.'))),
     'GET /direct': async (c: ContexteModule) => {
       const connu = Number(c.requete.repere), [fil, lu, e] = await Promise.all([c.rayon.lire('fil'), c.rayon.lire<Lu>('lu'), c.rayon.lire<{ le: string }>(`ecrit-${autre}`)]);
       const ecrit = Boolean(e && c.maintenant.getTime() - Date.parse(e.valeur.le) < ECRIT_MS);
@@ -150,23 +162,23 @@ const sien = (qui: Qui) => {
       return typeof o.emoji === 'string' && unSeul(o.emoji) ? { ...m, reactions: { ...reste, [qui]: o.emoji } } : refuser('Choisissez un emoji.');
     }),
     'PUT /garder': (c: ContexteModule) => sur(c, false, (m, o) => { const { [qui]: _avant, ...reste } = m.garde ?? {}; return { ...m, garde: o.garde === true ? { ...reste, [qui]: true as const } : reste }; }),
-    'PUT /ecrit': async (c: ContexteModule) => { await changer(c, `ecrit-${qui}`, () => ({ le: c.maintenant.toISOString() })); return {}; },
+    /** Répété pendant la frappe : au plus une écriture toutes les deux secondes, quoi qu'envoie le téléphone. */
+    'PUT /ecrit': async (c: ContexteModule) => { await changer<{ le: string }>(c, `ecrit-${qui}`, (e) => (e && Math.abs(c.maintenant.getTime() - Date.parse(e.le)) < 2000 ? undefined : { le: c.maintenant.toISOString() })); return {}; },
     /** `jusqua` : l'heure du dernier message vraiment passé sous ses yeux. Ce qui est arrivé après reste à lire. On n'avance que vers l'avant. */
     'PUT /lu': async (c: ContexteModule) => {
       const o = objet(c.corps()), ici = c.maintenant.toISOString(), jusqua = o.jusqua === undefined ? ici : typeof o.jusqua === 'string' && FORMAT_HEURE.test(o.jusqua) && o.jusqua <= ici ? o.jusqua : refuser('Rechargez la page, puis recommencez.');
       await changer<Lu>(c, 'lu', (l) => ((l?.[qui] ?? '') >= jusqua ? undefined : { ...l, [qui]: jusqua })); return {};
     },
+    },
   };
 };
 
+const candidat = sien('candidat'), equipe = sien('equipe');
 export const messages: ModuleServeur = {
-  id: 'messages', etat: 'ouvert', routes: sien('candidat'), equipe: sien('equipe'),
+  id: 'messages', etat: 'ouvert', routes: candidat.routes, equipe: equipe.routes,
   nouvelles: async (c) => {
-    const { nouveaux, messages: l } = await sien('candidat')['GET '](c), dernier = l.filter((m) => m.de === 'equipe' && !m.supprime).at(-1);
-    return nouveaux && dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: nouveaux > 1 ? `${nouveaux} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document', sticker: 'Un sticker', video: 'Une vidéo', banque: 'Un GIF' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
+    const l = await candidat.nonLus(c), dernier = l.at(-1);
+    return dernier ? [{ cle: `message:${dernier.id}`, titre: c.accompagnant, texte: l.length > 1 ? `${l.length} messages pour vous.` : `${dernier.piece ? { voix: 'Un vocal', photo: 'Une photo', document: 'Un document', sticker: 'Un sticker', video: 'Une vidéo', banque: 'Un GIF' }[dernier.piece.nature] : 'Un message'} pour vous.` }] : [];
   },
-  aFaire: async (c) => {
-    const { nouveaux, messages: l } = await sien('equipe')['GET '](c), premier = l.filter((m) => m.de === 'candidat' && !m.supprime).at(-nouveaux);
-    return nouveaux && premier ? [{ quoi: 'message' as const, depuis: premier.le, candidatureId: null, titre: null, nombre: nouveaux }] : [];
-  },
+  aFaire: async (c) => { const l = await equipe.nonLus(c); return l[0] ? [{ quoi: 'message' as const, depuis: l[0].le, candidatureId: null, titre: null, nombre: l.length }] : []; },
 };

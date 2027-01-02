@@ -15,6 +15,7 @@ import { coffreDe, type Coffre, type CoffreCandidat } from './coffre.mts';
 import { agendaDe, type Agenda } from './agenda.mts';
 import { abonner, apresGeste, etatAlertes, retirer, type Alertes } from './alertes.mts';
 import { MODULES } from './modules/index.mts';
+import { marquer } from './resume.mts';
 import { dateParis } from '../../../shared/src/index.mts';
 import { lireJson, json, origineAutorisee, probleme, type Contexte, type Reponse, type Route } from '../commun.mts';
 import { cleEssais } from '../reseau.mts';
@@ -33,6 +34,8 @@ export type ContexteModule = {
   /** La clé de la banque publique de stickers. Absente : l'onglet ne se montre pas. */
   banque: () => Promise<string | undefined>;
   requete: Record<string, string | undefined>; corps: () => unknown;
+  /** Pour `aFaire` et `nouvelles` : « à cet instant, ma réponse peut changer toute seule ». Un seuil oublié retarde une alerte d'un jour : un test les cherche tous. */
+  revoir: (quand: number) => void;
 };
 export type RoutesModule = Record<string, (c: ContexteModule) => Promise<unknown>>;
 export type ModuleServeur = {
@@ -60,7 +63,10 @@ export const PRIORITES = ['imminent', 'bloque', 'urgence', 'relire', 'feu_vert',
 export type Tache = { quoi: (typeof PRIORITES)[number]; depuis: string; candidatureId: string | null; titre: string | null; poste?: string; nombre?: number; rendezVousId?: string };
 /** La plus pressée d'abord ; à égalité, celle qui attend depuis le plus longtemps. */
 export const trierTaches = <T extends Tache>(l: T[]): T[] => l.sort((a, b) => PRIORITES.indexOf(a.quoi) - PRIORITES.indexOf(b.quoi) || a.depuis.localeCompare(b.depuis));
-export class RefusModule extends Error { readonly statut: number; readonly code: string; constructor(statut: number, code: string, message: string) { super(message); this.statut = statut; this.code = code; } }
+export class RefusModule extends Error {
+  readonly statut: number; readonly code: string; /** Secondes avant de réessayer. */ readonly attendre: number | undefined;
+  constructor(statut: number, code: string, message: string, attendre?: number) { super(message); this.statut = statut; this.code = code; this.attendre = attendre; }
+}
 
 export type DependancesCoulisses = {
   magasin: Magasin; portier: Portier; urlCoulisses: string;
@@ -87,7 +93,7 @@ const REFUS_CODE = () => probleme(422, 'code_refuse', 'Ce code ne convient pas. 
 const SORTIE = () => probleme(401, 'non_connecte', 'Votre session est terminée. Reconnectez-vous.');
 const texte = (v: unknown, max: number) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined);
 
-const visibles = (d: DependancesCoulisses, id: string) => (d.modules ?? MODULES).filter((m) => m.etat === 'ouvert' || (m.etat === 'essai' && d.essayeurs?.includes(id)));
+export const visibles = (d: DependancesCoulisses, id: string) => (d.modules ?? MODULES).filter((m) => m.etat === 'ouvert' || (m.etat === 'essai' && d.essayeurs?.includes(id)));
 
 async function entrer(c: Contexte, d: DependancesCoulisses, email: string, acces: string): Promise<Reponse> {
   const candidats = new Candidats(d.magasin), f = await candidats.parEmail(email);
@@ -106,9 +112,9 @@ async function qui(c: Contexte, d: DependancesCoulisses): Promise<Connecte | und
 }
 
 /** Ce qu'un module reçoit : le rayon de ce candidat, la lecture de ce qu'il a déclaré, et rien d'autre. */
-const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur, corps: unknown, equipe: boolean): Promise<ContexteModule> => ({
+export const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur, corps: unknown, equipe: boolean, o: { revoir?: (quand: number) => void; /** Avant chaque écriture. */ avant?: () => Promise<void> } = {}): Promise<ContexteModule> => ({
   candidat: Object.freeze({ id: candidat.id, prenom: candidat.prenom, recherche: candidat.recherche, premiereVisite: candidat.premiereVisite }),
-  accompagnant: await c.deps.prenomDe(candidat.accompagnantId), accompagnantId: candidat.accompagnantId, maintenant: c.maintenant, rayon: rayon(d.magasin, candidat.id, m.id),
+  accompagnant: await c.deps.prenomDe(candidat.accompagnantId), accompagnantId: candidat.accompagnantId, maintenant: c.maintenant, rayon: o.avant ? surveille(rayon(d.magasin, candidat.id, m.id), o.avant) : rayon(d.magasin, candidat.id, m.id),
   autre(nom) { if (!m.lit?.includes(nom)) throw new Error(`lecture_non_declaree:${m.id}:${nom}`); const { lire, lister } = rayon(d.magasin, candidat.id, nom); return { lire, lister }; },
   commun: equipe ? rayonCommun(d.magasin, m.id) : lectureSeule(rayonCommun(d.magasin, m.id), m.id),
   async fabriquer(code) {
@@ -130,24 +136,27 @@ const contexteDe = async (c: Contexte, d: DependancesCoulisses, candidat: Candid
     } };
   },
   banque: async () => d.banque?.(),
-  requete: c.req.requete, corps: () => corps,
+  requete: c.req.requete, corps: () => corps, revoir: o.revoir ?? (() => {}),
 });
+const surveille = (r: Rayon, avant: () => Promise<void>): Rayon => ({ ...r, ecrire: async (...a) => { await avant(); return r.ecrire(...a); }, supprimer: async (cle) => { await avant(); return r.supprimer(cle); } });
 const lectureSeule = (r: Rayon, module: string): Rayon => { const non = () => { throw new Error(`ecriture_interdite:${module}`); }; return { ...r, ecrire: non, supprimer: non }; };
 
-/** Ce qui attend l'équipe chez un candidat. Un module qui tombe se tait ; les autres répondent. */
-export const aFaire = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Tache[]> =>
-  trierTaches((await Promise.all((d.modules ?? MODULES).filter((m) => m.etat !== 'ferme' && m.aFaire).map(async (m) => {
-    try { return await m.aFaire!(await contexteDe(c, d, candidat, m, {}, true)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
-  }))).flat());
-
-/** Ce qui attend le candidat. Seulement ce qu'il peut voir. */
-export const nouvelles = async (c: Contexte, d: DependancesCoulisses, candidat: Candidat): Promise<Nouvelle[]> =>
-  (await Promise.all(visibles(d, candidat.id).filter((m) => m.nouvelles).map(async (m) => {
-    try { return await m.nouvelles!(await contexteDe(c, d, candidat, m, {}, false)); } catch (e) { c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' }); return []; }
-  }))).flat();
-
-/** Ces écritures-là ne changent rien pour l'autre : une page qui se fait, une lecture, un morceau de fichier. */
+/** Ces écritures-là ne préviennent pas l'autre : une page qui se fait, une lecture, un morceau de fichier. */
 const SANS_ECHO = /^(GET |POST \/(fabriquer|lire|heures|impression|depot)$|PUT \/(vu|lu|ecrit|reaction|garder|impression\/morceau|consignes|analyse|plus-tard|stickers\/(garder|retirer))$)/;
+/** Et celles-ci ne changent ni ce qui attend l'équipe, ni ce qui attend le candidat : le résumé n'a pas à suivre. Dans le doute, une route n'est pas ici. */
+const SANS_EFFET = /^(GET |POST \/(fabriquer|lire|heures|depot)$|PUT \/(ecrit|reaction|garder|impression\/morceau|consignes|stickers\/(garder|retirer))$)/;
+/**
+ * Personne n'écrit trois mille fois en une heure : c'est un robot, ou un compte volé. Ce n'est pas un quota d'usage (décision du 2 janvier
+ * 2027). Pour l'équipe, le compte est par personne, tous dossiers réunis, et l'atelier écrit une page à chaque pause de frappe.
+ */
+export const ECRITURES_D_UN_ROBOT = { candidat: 3000, equipe: 12_000 };
+async function surveillerEcritures(c: Contexte, candidat: Candidat, equipe: boolean): Promise<void> {
+  const qui = equipe ? 'equipe' as const : 'candidat' as const, cible = equipe ? c.req.identite?.sub ?? 'inconnu' : candidat.id, iso = c.maintenant.toISOString(), jour = iso.slice(0, 10), cle = `${qui}:${cible}:${iso.slice(11, 13)}`;
+  if (await c.deps.stockage.prendreQuota(`coulisses-ecritures:${cle}`, jour, ECRITURES_D_UN_ROBOT[qui])) return;
+  // Une seule ligne par heure : un robot ne remplit pas aussi le journal.
+  if (await c.deps.stockage.prendreQuota(`coulisses-ecritures-dites:${cle}`, jour, 1)) c.deps.journal?.({ niveau: 'erreur', evenement: 'ecritures_anormales', qui, cible });
+  throw new RefusModule(429, 'ecritures_anormales', 'Tout est en pause par sécurité, et rien n’est perdu. Écrivez-nous, on regarde tout de suite.', 3600 - Math.floor(c.maintenant.getTime() / 1000) % 3600);
+}
 /** Fait travailler un module, et un seul : ce qu'il reçoit, ce qu'il peut lire, et ce qui se passe s'il tombe. */
 export async function executer(c: Contexte, d: DependancesCoulisses, candidat: Candidat, m: ModuleServeur | undefined, routes: RoutesModule | undefined, cle: string, equipe = false): Promise<Reponse> {
   const faire = routes && Object.hasOwn(routes, cle) ? routes[cle] : undefined;
@@ -155,11 +164,14 @@ export async function executer(c: Contexte, d: DependancesCoulisses, candidat: C
   try {
     const corps = /^(GET|DELETE) /.test(cle) ? {} : objet(c, CORPS_MODULE);
     if (estReponse(corps)) return corps;
-    const r = json(200, await faire(await contexteDe(c, d, candidat, m, corps, equipe)) ?? {});
-    if (!SANS_ECHO.test(cle)) await apresGeste(c, d, candidat, equipe);
+    // Juste avant la première écriture, et pas avant : une lecture ou un refus ne coûtent rien. Le signe « en train d'écrire » se limite tout seul.
+    let marque: string | undefined, premiere: Promise<void> | undefined;
+    const avant = () => (premiere ??= (async () => { if (cle !== 'PUT /ecrit') await surveillerEcritures(c, candidat, equipe); if (!SANS_EFFET.test(cle)) marque = await marquer(d.magasin, candidat.id, m.id, c.maintenant); })());
+    const r = json(200, await faire(await contexteDe(c, d, candidat, m, corps, equipe, { avant })) ?? {});
+    if (marque) await apresGeste(c, d, candidat, { module: m.id, marque, parEquipe: equipe, echo: !SANS_ECHO.test(cle) });
     return r;
   } catch (e) {
-    if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message);
+    if (e instanceof RefusModule) return probleme(e.statut, e.code, e.message, e.attendre ? { attendre: e.attendre } : {}, e.attendre ? { 'retry-after': String(e.attendre) } : {});
     if (e instanceof ErreurVersion) return probleme(409, 'deja_modifie', 'Quelqu’un vient de modifier cette page. Relisez-la, puis recommencez.');
     c.deps.journal?.({ niveau: 'erreur', evenement: 'module_en_echec', module: m.id, idRequete: c.req.idRequete, erreur: e instanceof Error ? e.name : 'inconnue' });
     return probleme(503, 'module_indisponible', 'Cette partie se repose un instant. Le reste fonctionne.');

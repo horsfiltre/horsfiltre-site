@@ -1,7 +1,7 @@
 // Les candidats qui ont accès aux Coulisses, et leurs sessions.
 import { createHash, randomBytes } from 'node:crypto';
 import { empreinteEmail, type Recherche, type Reservation } from '../../../shared/src/index.mts';
-import { ErreurVersion, type Fiche, type Magasin } from './magasin.mts';
+import { ErreurVersion, parLots, type Fiche, type Magasin } from './magasin.mts';
 
 export type EtatAcces = 'invite' | 'actif' | 'suspendu';
 export type Candidat = {
@@ -20,7 +20,7 @@ export class Candidats {
   async parEmail(email: string) { const r = await this.m.lire<{ id: string }>(parEmail(email), PROFIL); return r && this.lire(r.valeur.id); }
   async lister(): Promise<Candidat[]> {
     const ids = await this.m.lister<{ id: string }>(LISTE);
-    return (await Promise.all(ids.map((f) => this.lire(f.valeur.id)))).flatMap((f) => (f ? [f.valeur] : []));
+    return (await parLots(ids, 50, (f) => this.lire(f.valeur.id))).flatMap((f) => (f ? [f.valeur] : []));
   }
   /** Un échange accepté donne UN candidat : son identifiant est celui de la réservation. Recommencer rend le même, sans rien écraser. */
   async creer(r: Reservation, choix: { prenom: string; email: string }, maintenant: Date): Promise<{ candidat: Candidat; nouveau: boolean } | 'email_pris'> {

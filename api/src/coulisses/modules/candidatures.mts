@@ -68,6 +68,7 @@ const RELANCE_MS = 7 * 86_400_000;
 async function taches(c: ContexteModule): Promise<(Tache & { jusqua: string | null })[]> {
   const [{ candidatures: l }, cvs, aides, rdv, remises] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-'), c.autre('cv').lister<Aide>('a-'), c.autre('entretiens').lister<Entretien>('e-'), c.rayon.lister<Remise>('s-')]);
   const t = c.maintenant.getTime(), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur])), aide = new Map(aides.map((f) => [f.valeur.id, f.valeur])), remise = new Map(remises.map((f) => [f.cle.slice(2), f.valeur]));
+  for (const { valeur: e } of rdv) { c.revoir(Date.parse(e.debut) - ENTRETIEN_PROCHE_MS); c.revoir(Date.parse(e.debut)); } for (const { valeur: r } of remises) c.revoir(Date.parse(r.jusqua));
   return l.flatMap((x) => {
     if (['refusee', 'signee'].includes(x.etape)) return [];
     const v = cv.get(x.id), bloque = aide.get(x.id), avantEnvoi = ['a_relire', 'prete'].includes(x.etape);
@@ -86,6 +87,7 @@ export const candidatures: ModuleServeur = {
   async nouvelles(c) {
     const [{ candidatures: l }, cvs, rdv] = await Promise.all([tout(c), c.autre('cv').lister<Cv>('l-'), c.autre('entretiens').lister<Entretien>('e-')]), repondu = new Set(rdv.map((f) => f.valeur.candidatureId)), cv = new Map(cvs.map((f) => [f.valeur.candidatureId, f.valeur]));
     return l.filter((x) => !['refusee', 'signee'].includes(x.etape)).flatMap((x) => {
+      c.revoir(Date.parse(x.passages?.envoyee ?? x.bougeLe) + RELANCE_MS);
       const p = cv.get(x.id)?.proposee, un = (cle: string, texte: string) => ({ cle: `${cle}:${x.id}`, titre: x.entreprise, texte });
       return [p ? un(`cv-${p.empreinte}`, cv.get(x.id)?.actuelle ? `${c.accompagnant} a repris votre CV. Voyez ce qui change.` : `${c.accompagnant} a écrit votre CV. Dites si c’est bien vous.`) : null, x.etape === 'prete' && !p ? un('feu', 'Feu vert. Votre candidature peut partir.') : null, x.documents.patch ? un('patch', 'Votre patch est prêt.') : null,
         x.etape === 'envoyee' && !repondu.has(x.id) && x.documents.message && c.maintenant.getTime() - Date.parse(x.passages?.envoyee ?? x.bougeLe) >= RELANCE_MS ? un('relance', 'Toujours pas de réponse ? Votre relance est écrite.') : null].filter((y) => y !== null);
