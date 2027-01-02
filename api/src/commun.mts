@@ -54,6 +54,8 @@ export type DependancesHttp = {
   sante?: () => Promise<Sante | undefined>;
   /** La veille de toute la plateforme : ce qu'Amazon mesure, et ce qui sonne. Absente : l'écran le dit. */
   veille?: Veille | undefined;
+  /** Note qu'un passage des alertes est allé au bout. La surveillance du site écrit à l'équipe quand cette date vieillit. */
+  noterPassageAlertes?: (le: string) => Promise<void>;
   /** Journal structuré. Ne reçoit jamais d'adresse e-mail, de prénom ni de numéro de téléphone. */
   journal?: (evenement: Record<string, unknown>) => void;
 };

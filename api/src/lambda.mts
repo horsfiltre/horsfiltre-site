@@ -15,6 +15,8 @@ import { creerNotifications } from './notifications.mts';
 import { envoyerBilan } from './bilans.mts';
 import { creerObservation } from './observation.mts';
 import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
+import { creerMarque } from './guet.mts';
+import { CLES_ALERTE, creerIlert, type Ligne } from './ilert.mts';
 import { lireCibles, mesurer } from './veille-aws.mts';
 import { executerRappels } from './rappels.mts';
 import { adresseVisiteur } from './reseau.mts';
@@ -30,7 +32,7 @@ import { fabriqueLambda } from './coulisses/fabrique.mts';
 import { creerInvitation } from './coulisses/invitation.mts';
 import { portierCognito } from './coulisses/portier.mts';
 import { creerPoussee, vapidDe } from './coulisses/pousser.mts';
-import { passage } from './coulisses/alertes.mts';
+import { passage, type Veille } from './coulisses/alertes.mts';
 
 // ------------------------------------------------------------------------------------------------ événement et réponse
 
@@ -187,6 +189,16 @@ export async function lireSecretJeton(ssm: ClientParametres, nom: string): Promi
 
 // ------------------------------------------------------------------------------------------------ application
 
+/**
+ * La ligne qui réveille, avec sa clé lue dans SSM au moment de s'en servir. `PARAM_ALARME` n'est donné qu'à la fonction des alertes :
+ * ailleurs, et tant qu'il manque, rien ne sonne. `alerte` sépare les sources : en fermer une ne touche pas aux autres.
+ */
+export function creerAlarme(param: string | undefined, alerte: Parameters<typeof creerIlert>[1], o: { ssm: ClientParametres; heure: () => number; journal: (e: Record<string, unknown>) => void; fetchImpl?: typeof fetch | undefined }): (Ligne & Required<Pick<Veille, 'prete'>>) | undefined {
+  const nom = param?.trim(); if (!nom) return undefined;
+  const cle = creerLecteurCle(o.ssm, nom, o.heure, o.journal);
+  return { ...creerIlert(cle, alerte, o.fetchImpl), prete: async () => Boolean(await cle()) };
+}
+
 const DUREE_CACHE_PRENOMS_MS = 5 * 60_000;
 
 export type Injections = {
@@ -195,6 +207,8 @@ export type Injections = {
   maintenant?: () => Date;
   fetchImpl?: typeof fetch;
   journal?: (evenement: Record<string, unknown>) => void;
+  /** Remplace l'environnement pour `VEILLE` et `PARAM_ALARME` (essais). */
+  env?: Record<string, string | undefined>;
   /** Remplace l'envoi réel par SES (essais). */
   envoyeur?: Envoyeur;
   /** La mesure d'audience et la surveillance, pour Pilotage. */
@@ -223,7 +237,9 @@ export async function creerDependances(config: Configuration, injections: Inject
   const envoyer = config.courriel && (injections.envoyeur ?? creerEnvoyeurSes(new SESv2Client({}), { expediteur: config.courriel.expediteur, ensemble: config.courriel.ensemble, maintenant }));
   // Sans e-mail, pas d'invitation possible : les Coulisses restent fermées plutôt qu'à moitié ouvertes.
   const vapid = vapidDe(secrets.jeton, `mailto:${config.courriel?.expediteur ?? 'contact@horsfiltre.fr'}`);
-  const cibles = lireCibles(process.env.VEILLE);
+  const env = injections.env ?? process.env, cibles = lireCibles(env.VEILLE);
+  if (env.VEILLE?.trim() && !cibles) journal({ niveau: 'erreur', evenement: 'veille_mal_configuree' }); // l'écran dira « pas encore branchée »
+  const alarme = creerAlarme(env.PARAM_ALARME, CLES_ALERTE.plateforme, { ssm, heure: () => maintenant().getTime(), journal, fetchImpl: injections.fetchImpl });
   const coulisses = config.coulisses && envoyer && {
     magasin: new MagasinDynamoDB(creerClientDocument({}), config.nomTable),
     portier: portierCognito(new CognitoIdentityProviderClient({}), config.coulisses),
@@ -254,7 +270,7 @@ export async function creerDependances(config: Configuration, injections: Inject
     journal,
     ...(coulisses ? { coulisses, originesCoulisses: [config.coulisses!.url] } : {}),
     ...(injections.observation ?? {}),
-    ...(cibles ? { veille: { budget: cibles.budget, mesurer: (quand: Date) => mesurer(new CloudWatchClient({}), cibles, quand) } } : {}),
+    ...(cibles ? { veille: { budget: cibles.budget, mesurer: (quand: Date) => mesurer(new CloudWatchClient({}), cibles, quand), ...alarme } } : {}),
   };
 }
 
@@ -327,8 +343,27 @@ export const handlerRappels = tache<unknown, unknown>(async () => {
   };
 });
 
-/** Toutes les 5 minutes : les alertes des Coulisses qui dépendent de l'heure, et leurs e-mails de secours. */
-export const handlerAlertes = tache<unknown, unknown>(async () => { const deps = await creerDependances(lireConfiguration(process.env)); return () => passage(deps); });
+/** `{"essai":"sonnerie"}`, puis `{"essai":"fin"}` : l'équipe vérifie que le téléphone sonne, sans panne. Une alerte à part, qui n'en ferme aucune vraie. */
+export async function essayerSonnerie(evenement: unknown, ligne: Ligne | undefined): Promise<{ essai: string } | undefined> {
+  const quoi = (evenement as { essai?: unknown } | null | undefined)?.essai; if (quoi === undefined) return undefined;
+  if (quoi !== 'sonnerie' && quoi !== 'fin') throw new Error('essai doit valoir « sonnerie » ou « fin »');
+  if (!ligne) throw new Error('Variable manquante : PARAM_ALARME');
+  if (quoi === 'fin') { await ligne.cesser(); return { essai: 'terminé' }; }
+  await ligne.sonner('Hors Filtre : essai de l’alarme', 'Ceci est un essai. Personne n’est bloqué. Lancez la commande de fin pour l’arrêter.');
+  return { essai: 'ilert a accepté l’alarme' };
+}
+/** Sans les Coulisses ou les e-mails, le passage ne ferait rien, en silence, toutes les cinq minutes : mieux vaut une erreur qui se voit. */
+export function exigerPourAlertes(config: Configuration): void {
+  if (!config.coulisses || !config.courriel) throw new Error('Les alertes exigent la configuration des Coulisses (COULISSES_POOL, COULISSES_CLIENT, COULISSES_URL) et des e-mails (EXPEDITEUR, ENSEMBLE_CONFIGURATION, COPIE_INTERNE, URL_SITE)');
+}
+/** Toutes les 5 minutes : la veille de la plateforme, les alertes des Coulisses qui dépendent de l'heure, et leurs e-mails de secours. */
+export const handlerAlertes = tache<unknown, unknown>(async () => {
+  const config = lireConfiguration(process.env); exigerPourAlertes(config);
+  const deps = await creerDependances(config), table = process.env.TABLE_SURVEILLANCE?.trim();
+  if (table) deps.noterPassageAlertes = creerMarque(creerClientDocument({}), table);
+  const essai = creerAlarme(process.env.PARAM_ALARME, CLES_ALERTE.essai, { ssm: new SSMClient({}) as unknown as ClientParametres, heure: Date.now, journal: journalConsole });
+  return async (evenement) => (await essayerSonnerie(evenement, essai)) ?? passage(deps);
+});
 
 /** À chaque retour de SES (rebond, plainte), par EventBridge. */
 export const handlerRetours = tache<unknown, number>(async () => {

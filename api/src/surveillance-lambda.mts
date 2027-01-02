@@ -4,11 +4,11 @@ import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { creerEnvoyeurSes } from './courriel.mts';
+import { creerGuet, guetter, type DependancesGuet } from './guet.mts';
+import { CLES_ALERTE, creerBattement, creerIlert } from './ilert.mts';
 import { motifErreur } from './motif-erreur.mts';
 import { creerClientDocument } from './stockage-dynamodb.mts';
 import { cibles, surveiller, verifierCible, type DependancesSurveillance, type Deploiement, type Etat, type Hebergeur, type PanneFinie } from './surveillance.mts';
-
-const CLE_ALERTE = 'horsfiltre-production';
 
 export type ConfigurationSurveillance = {
   mode: 'observation' | 'actif'; urlSite: string; urlApi: string; table: string;
@@ -33,18 +33,6 @@ export function lireConfigurationSurveillance(env: Record<string, string | undef
 
 const exiger = async (r: Response, quoi: string) => { if (!r.ok) throw new Error(`${quoi} : code ${r.status}`); return r; };
 
-/** ilert : l'alarme (priorité haute), sa fin, et le battement qui prouve que la surveillance elle-même tourne. */
-export function creerIlert(cleAlarme: string, cleBattement: string, fetchImpl: typeof fetch = fetch) {
-  const evenement = async (corps: Record<string, unknown>) => {
-    await exiger(await fetchImpl('https://api.ilert.com/api/events', { method: 'POST', signal: AbortSignal.timeout(6_000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ integrationKey: cleAlarme, alertKey: CLE_ALERTE, ...corps }) }), 'ilert');
-  };
-  return {
-    sonner: (summary: string, details: string) => evenement({ eventType: 'ALERT', priority: 'HIGH', summary, details }),
-    cesser: () => evenement({ eventType: 'RESOLVE' }),
-    battre: async () => { await exiger(await fetchImpl(`https://beat.ilert.com/api/pings/${encodeURIComponent(cleBattement)}`, { method: 'POST', signal: AbortSignal.timeout(6_000) }), 'battement'); },
-  };
-}
-
 type DeploiementCloudflare = { id: string; created_on: string; latest_stage?: { name?: string; status?: string } };
 /** Cloudflare Pages : lire les versions en ligne, et revenir à l'une d'elles. Rien d'autre. */
 export function creerHebergeur(c: { compte: string; projet: string; jeton: string }, fetchImpl: typeof fetch = fetch): Hebergeur {
@@ -65,14 +53,14 @@ export function creerHebergeur(c: { compte: string; projet: string; jeton: strin
 
 const journal = (e: Record<string, unknown>) => console.log(JSON.stringify(e));
 
-async function initialiser(): Promise<DependancesSurveillance> {
+async function initialiser(): Promise<{ surveillance: DependancesSurveillance; guet: DependancesGuet }> {
   const c = lireConfigurationSurveillance(process.env);
   const noms = [c.paramAlarme, c.paramBattement, ...(c.cloudflare ? [c.cloudflare.paramJeton] : [])];
   const r = await new SSMClient({}).send(new GetParametersCommand({ Names: noms, WithDecryption: true }));
   const secret = (nom: string): string => { const v = r.Parameters?.find((p) => p.Name === nom)?.Value?.trim(); if (!v) throw new Error(`Paramètre introuvable ou vide : ${nom}`); return v; };
-  const ilert = creerIlert(secret(c.paramAlarme), secret(c.paramBattement));
   const document = creerClientDocument({});
-  return {
+  const commun = { envoyer: creerEnvoyeurSes(new SESv2Client({}), { expediteur: c.expediteur, ensemble: c.ensemble }), destinataire: c.destinataire, maintenant: () => new Date(), journal };
+  return { guet: { ...commun, ...creerGuet(document, c.table) }, surveillance: {
     mode: c.mode,
     verifier: () => Promise.all(cibles(c.urlSite, c.urlApi).map((x) => verifierCible(x))),
     lireEtat: async () => ((await document.send(new GetCommand({ TableName: c.table, Key: { id: 'production' }, ConsistentRead: true }))).Item?.etat as Etat | undefined) ?? { panne: false },
@@ -85,19 +73,20 @@ async function initialiser(): Promise<DependancesSurveillance> {
         ExpressionAttributeValues: { ':v': vuLe, ':m': c.mode, ...(panne ? { ':p': [panne, ...avant!].slice(0, 20) } : {}) },
       }));
     },
-    ...ilert,
+    ...creerIlert(secret(c.paramAlarme), CLES_ALERTE.site), battre: creerBattement(secret(c.paramBattement)),
     ...(c.cloudflare ? { hebergeur: creerHebergeur({ compte: c.cloudflare.compte, projet: c.cloudflare.projet, jeton: secret(c.cloudflare.paramJeton) }) } : {}),
-    envoyer: creerEnvoyeurSes(new SESv2Client({}), { expediteur: c.expediteur, ensemble: c.ensemble }),
-    destinataire: c.destinataire, maintenant: () => new Date(), journal,
-  };
+    ...commun,
+  } };
 }
 
-let pretes: Promise<DependancesSurveillance> | undefined;
+let pretes: ReturnType<typeof initialiser> | undefined;
 export const handler = async () => {
   try {
     pretes ??= initialiser();
     const d = await pretes.catch((e: unknown) => { pretes = undefined; throw e; });
-    return await surveiller(d);
+    const bilan = await surveiller(d.surveillance);
+    await guetter(d.guet); // après, et à part : les alertes de la plateforme passent-elles toujours ? (ne lève jamais)
+    return bilan;
   } catch (e) {
     journal({ niveau: 'erreur', evenement: 'surveillance_en_echec', ...motifErreur(e) });
     throw e; // pas de battement : ilert sonne si cela dure

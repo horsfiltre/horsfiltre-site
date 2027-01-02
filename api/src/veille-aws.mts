@@ -1,15 +1,20 @@
 // Lire les mesures qu'Amazon tient déjà, gratuitement. On ne crée aucune mesure à nous : c'est leur nombre qui fait monter les factures.
-// Une trentaine de lectures par contrôle, un contrôle toutes les dix minutes : moins de 150 000 par mois, sur le million offert.
+// Une soixantaine de lectures par contrôle, un contrôle toutes les dix minutes : moins de 300 000 par mois, sur le million offert.
 // `GetMetricData` n'est pas dans l'offre gratuite ; `GetMetricStatistics`, si. D'où ce choix.
 import { GetMetricStatisticsCommand, type CloudWatchClient, type Statistic } from '@aws-sdk/client-cloudwatch';
-import type { Jour, Mesures, Serie } from './veille.mts';
+import { FONCTIONS, type CleFonction, type Jour, type Mesures, type Serie } from './veille.mts';
 
 export type Cibles = {
-  fonctions: { cle: 'plateforme' | 'moteur'; nom: string; go: number }[]; api: string[]; table: string; index?: string[]; ensemble?: string; seau?: string; antivirus?: string; budget: number; /** Combien de demandes Amazon accepte en même temps sur ce compte. */ limite?: number;
+  fonctions: { cle: CleFonction; nom: string; go: number }[]; api: string[]; table: string; index?: string[]; ensemble?: string; seau?: string; antivirus?: string; budget: number; /** Combien de demandes Amazon accepte en même temps sur ce compte : elle dépend du compte, donc de l'installation, jamais du code. */ limite?: number;
 };
 /** La configuration vient de l'installation. Une erreur ici ne doit jamais empêcher l'API de démarrer : on rend `undefined`. */
 export function lireCibles(brut: string | undefined): Cibles | undefined {
-  try { const c = JSON.parse(brut ?? '') as Cibles; return Array.isArray(c.fonctions) && Array.isArray(c.api) && typeof c.table === 'string' && c.budget > 0 ? c : undefined; } catch { return undefined; }
+  try {
+    const c = JSON.parse(brut ?? '') as Cibles, { limite, ...reste } = c;
+    const bonnes = Array.isArray(c.fonctions) && c.fonctions.every((f) => Object.hasOwn(FONCTIONS, f.cle) && typeof f.nom === 'string' && f.nom !== '' && f.go > 0) && new Set(c.fonctions.map((f) => f.cle)).size === c.fonctions.length;
+    // Une limite absente ou absurde ne se devine pas : l'écran parle alors de la limite sans la chiffrer.
+    return bonnes && Array.isArray(c.api) && typeof c.table === 'string' && c.budget > 0 ? { ...reste, ...(Number.isInteger(limite) && limite! > 0 ? { limite: limite! } : {}) } : undefined;
+  } catch { return undefined; }
 }
 type Dim = Record<string, string>;
 export async function mesurer(cw: Pick<CloudWatchClient, 'send'>, c: Cibles, maintenant: Date): Promise<Mesures> {
@@ -30,7 +35,7 @@ export async function mesurer(cw: Pick<CloudWatchClient, 'send'>, c: Cibles, mai
   const lenteurs = Promise.all(c.api.map(async (id) => (await cw.send(new GetMetricStatisticsCommand({ Namespace: 'AWS/ApiGateway', MetricName: 'Latency', Dimensions: [{ Name: 'ApiId', Value: id }], StartTime: new Date(fin.getTime() - 86_400_000), EndTime: fin, Period: 86_400, ExtendedStatistics: ['p95'] }))).Datapoints?.at(0)?.ExtendedStatistics?.p95 ?? null));
   const reputation = c.ensemble ? { 'ses:configuration-set': c.ensemble } : {};
   const [demandes, pannes, refus, sortie, p95, lectures, ecritures, freinsL, freinsE, envoyes, rebonds, plaintes, octets, analyses, octetsAnalyses, bloques, rates, fonctions, journaux] = await Promise.all([
-    api('Count'), api('5xx'), ensemble(c.fonctions.map(async (f) => ({ mois: [], cinq: await cinq('AWS/Lambda', 'Throttles', { FunctionName: f.nom }) }))), api('DataProcessed'), lenteurs, base('ConsumedReadCapacityUnits'), base('ConsumedWriteCapacityUnits'),
+    api('Count'), api('5xx'), ensemble(c.fonctions.filter((f) => f.cle !== 'alertes').map(async (f) => ({ mois: [], cinq: await cinq('AWS/Lambda', 'Throttles', { FunctionName: f.nom }) }))), api('DataProcessed'), lenteurs, base('ConsumedReadCapacityUnits'), base('ConsumedWriteCapacityUnits'),
     cinq('AWS/DynamoDB', 'ReadThrottleEvents', { TableName: c.table }), cinq('AWS/DynamoDB', 'WriteThrottleEvents', { TableName: c.table }),
     jours('AWS/SES', 'Send', {}), derniere('AWS/SES', 'Reputation.BounceRate', reputation, 'Maximum'), derniere('AWS/SES', 'Reputation.ComplaintRate', reputation, 'Maximum'),
     c.seau ? derniere('AWS/S3', 'BucketSizeBytes', { BucketName: c.seau, StorageType: 'StandardStorage' }, 'Average', 4) : Promise.resolve(null),
