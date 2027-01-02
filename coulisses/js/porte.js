@@ -14,7 +14,7 @@ export function creerRideau() {
   addEventListener('resize', taille);
   const partir = () => { removeEventListener('resize', taille); el.remove(); };
   return {
-    el, seuil,
+    el, seuil, enlever: partir,
     fermer() { document.body.append(el); taille(); },
     ouvrir(scene) {
       el.classList.add('part'); vibrer([10, 40, 16]);
@@ -31,7 +31,8 @@ export function creerRideau() {
   };
 }
 
-export function ouvrirPorte(zone, { api, annoncer }) {
+/** `mot` : pourquoi la porte s'est refermée, quand ce n'est pas la personne qui l'a voulu. */
+export function ouvrirPorte(zone, { api, annoncer, mot }) {
   return new Promise((entree) => {
     let email = souvenir.lire('email') ?? '', defi = '';
     const erreur = () => h('p', { class: 'erreur', role: 'alert', id: 'err' }), titre = (t) => h('h1', { tabindex: '-1' }, t), lien = (t, f) => h('button', { type: 'button', class: 'lien', onclick: f }, t);
@@ -44,7 +45,7 @@ export function ouvrirPorte(zone, { api, annoncer }) {
     function adresse() {
       const champ = h('input', { id: 'email', type: 'email', name: 'email', autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'Votre e-mail', value: email, 'aria-label': 'Votre e-mail', 'aria-describedby': 'err' });
       const err = erreur(), bouton = h('button', { class: 'plein' }, 'Recevoir mon code');
-      tourner(zone, titre('Les Coulisses'), h('p', {}, 'Votre espace de candidat.'), h('form', { novalidate: true, onsubmit: (e) => { e.preventDefault(); email = champ.value.trim(); if (!champ.validity.valid || !email) { err.textContent = 'Indiquez votre adresse e-mail.'; champ.focus(); return; } occuper(bouton, err, async () => { await demander(); code(); }); } }, champ, err, bouton));
+      tourner(zone, titre('Les Coulisses'), h('p', {}, mot ?? 'Votre espace de candidat.'), h('form', { novalidate: true, onsubmit: (e) => { e.preventDefault(); email = champ.value.trim(); if (!champ.validity.valid || !email) { err.textContent = 'Indiquez votre adresse e-mail.'; champ.focus(); return; } occuper(bouton, err, async () => { await demander(); code(); }); } }, champ, err, bouton));
     }
 
     function code() {
@@ -89,7 +90,7 @@ export function ouvrirPorte(zone, { api, annoncer }) {
         try { cle = await presenterCle(d.cle); } catch { throw new Error('Votre téléphone n’a pas répondu. Réessayez, ou recevez un code.'); }
         entree(await api('POST', '/entree', { defi: d.defi, cle }));
       }));
-      tourner(zone, titre('Les Coulisses'), h('p', {}, 'Votre espace de candidat.'), err, oui, lien('Recevoir un code', () => { souvenir.oublier('cle'); adresse(); }));
+      tourner(zone, titre('Les Coulisses'), h('p', {}, mot ?? 'Votre espace de candidat.'), err, oui, lien('Recevoir un code', () => { souvenir.oublier('cle'); adresse(); }));
     }
 
     if (email && souvenir.lire('cle')) retour(); else adresse();

@@ -1,9 +1,10 @@
 // La conversation. Le même fichier dans les Coulisses et dans l'administration (un test refuse qu'ils diffèrent) : ce que
 // l'un voit, l'autre le voit. Il ne connaît ni l'adresse du serveur ni la page : on lui donne `api`, `dire` et une mémoire.
 //
-// Un message écrit ne se perd jamais : il attend dans la mémoire du téléphone, et part dès que le réseau revient, une seule fois.
+// Un message écrit ne se perd jamais : il attend dans la mémoire du téléphone (`attente.js`), et part dès que le réseau revient, une seule fois.
 // Une lecture ne se coupe jamais toute seule : un vocal, une photo ou un document garde le même élément du début à la fin, quoi
 // que l'autre écrive pendant ce temps (`objets`). Un fichier pas encore parti attend, lui, tant que la page reste ouverte.
+import { corpsDe, refuse } from './attente.js';
 import { h } from './dom.js';
 
 const RELIRE_MS = 3000, RELIRE_CALME_MS = 12_000, CALME_APRES_MS = 120_000, ECRIT_TOUS_LES_MS = 4000, RECENTS = 24;
@@ -112,8 +113,11 @@ export const aLEcran = (r, haut, bas) => { const vu = Math.min(r.bottom, bas) - 
 export function creerConversation({ moi, autre, sous = '', api, dire, memoire, depart, plein = false, clair = false, lus = () => {} }) {
   let recus = depart?.messages ?? [], repere = depart?.repere ?? -1, vu = depart?.vu ?? null, lu = depart?.lu ?? '', ecrit = false;
   const blobs = new Map(), objets = new Map(); // par numéro d'envoi : le même avant et après l'arrivée
-  let attente = memoire.lire('attente') ?? [], recents = memoire.lire('recents') ?? [], refus = null;
-  let cite = null, edite = null, pourQui = null, cherche = '', vivant = true, minuteur, geste = Date.now(), dernierEcrit = 0, panneau = false, part = false, coupe = false;
+  const file = memoire.attente;
+  for (const a of memoire.lire('attente') ?? []) file.garder(a); memoire.oublier('attente'); // la file d'avant, toute dans une seule case
+  let attente = file.liste(), recents = memoire.lire('recents') ?? [], refus = null;
+  let cite = null, edite = null, pourQui = null, cherche = '', vivant = true, minuteur, geste = Date.now(), dernierEcrit = 0, panneau = false, coupe = false;
+  for (const a of attente) if (file.fichier(a.envoi)) blobs.set(a.envoi, { blob: file.fichier(a.envoi), url: URL.createObjectURL(file.fichier(a.envoi)) }); // un fichier pas encore parti, écran refermé entre-temps
   const connus = new Set(recus.map((m) => m.id)), lignes = new Map();
 
   // --- la charpente
@@ -128,7 +132,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   const pied = h('form', { class: 'cv-pied' }, idees, h('div', { class: 'cv-saisie' }, plus, h('div', { class: 'cv-boite' }, sur, h('div', {}, texte, sourire)), prise, envoi), ajout, pano);
   const el = h('section', { class: `conv${plein ? ' plein-e' : ''}${clair ? ' clair' : ''}` }, fil, tete, pied, pluie);
 
-  const retenir = () => memoire.ecrire('attente', attente.filter((a) => !a.piece || a.piece.sticker || a.piece.nature === 'banque'));
+  const oter = (envoi) => { file.enlever(envoi); attente = attente.filter((a) => a.envoi !== envoi); };
   // --- les messages
   // Après un envoi, on reste en bas le temps que tout se pose (le panneau se ferme, l'image arrive), sauf si le doigt reprend la main.
   let colle = Date.now() + 2000; // à l'ouverture aussi : on arrive sur le dernier message, même si la page n'était pas encore posée
@@ -185,7 +189,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     if (r.messages) {
       const neufs = r.messages.filter((m) => !connus.has(m.id) && m.de !== moi);
       recus = r.messages; repere = r.repere; for (const m of recus) connus.add(m.id);
-      const ids = new Set(recus.map((m) => m.id)); attente = attente.filter((a) => !recus.some((m) => m.de === moi && m.id.endsWith(a.envoi))); retenir();
+      const ids = new Set(recus.map((m) => m.id)); for (const a of attente) if (recus.some((m) => m.de === moi && m.id.endsWith(a.envoi))) oter(a.envoi);
       for (const k of lignes.keys()) if (!ids.has(k) && !k.startsWith('jour-') && !k.startsWith('attente-')) lignes.delete(k);
       if (neufs.length) ecrit = false;
       dessiner(bas); neufs.forEach((m) => arriver(m.id)); if (neufs.length) { vibrer(8); feter(neufs.at(-1).texte); }
@@ -225,8 +229,8 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     clearTimeout(minuteur);
     if (!vivant) return;
     if (!document.hidden) {
-      try { if (attente.length) await partir(); const r = await api('GET', `/direct?repere=${repere}`); if (coupe) { coupe = false; etat.textContent = sous; dessiner(); } recevoir(r); }
-      catch (e) { if (!e.statut && !coupe) { coupe = true; etat.textContent = 'Pas de réseau'; dessiner(); } }
+      try { const avant = attente.length; attente = file.liste(); if (attente.length !== avant) dessiner(); if (attente.length) await partir(); const r = await api('GET', `/direct?repere=${repere}`); if (coupe) { coupe = false; etat.textContent = sous; dessiner(); } recevoir(r); }
+      catch (e) { if (!e.statut && vivant) { etat.textContent = file.fragile() ? 'Pas de réseau. Gardez cette page ouverte.' : 'Pas de réseau'; if (!coupe) { coupe = true; dessiner(); } } }
     }
     regarder();
     if (vivant) minuteur = setTimeout(relire, Date.now() - geste > CALME_APRES_MS ? RELIRE_CALME_MS : RELIRE_MS);
@@ -235,31 +239,29 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
 
   // --- envoyer
   /** Un à la fois, dans l'ordre. Le serveur reconnaît un envoi déjà reçu : recommencer n'en fait jamais deux. */
-  async function partir() {
-    if (part) return; part = true;
-    try {
-      while (attente.length && vivant) {
-        const a = attente[0]; if (refus === a.envoi) break;
-        let m;
-        try { m = await api('POST', '', { ...(a.piece ? { piece: a.piece.sticker || a.piece.nature === 'banque' ? a.piece : { ...a.piece, depot: await deposer(a) } } : { texte: a.texte }), envoi: a.envoi, ...(a.cite ? { cite: a.cite } : {}) }); }
-        catch (e) { if (e.code === 'fichier_absent' && !a.refait) { a.depot = null; a.refait = true; continue; } if (e.statut >= 400 && e.statut < 500 && e.statut !== 401 && e.statut !== 429) { refus = a.envoi; dire(e.message); dessiner(); break; } throw e; }
-        const l = lignes.get(`attente-${a.envoi}`); lignes.delete(`attente-${a.envoi}`);
-        attente = attente.filter((x) => x.envoi !== a.envoi); retenir(); connus.add(m.id);
-        if (!trouver(m.id)) recus = [...recus, m];
-        if (m.piece?.sticker) { if (miens) miens.le = 0; if (!panneau) lireMiens().catch(() => {}); } // les préférés ont bougé : prêts pour la prochaine ouverture
-        if (m.piece?.nature === 'banque') lireBanque().catch(() => {});
-        if (l) l.el.classList.remove('attend');
-        dessiner();
-      }
-    } finally { part = false; }
-  }
-  function reprendre(m) { if (m.piece) { attente = attente.filter((a) => `attente-${a.envoi}` !== m.id); refus = null; dessiner(); return; } attente = attente.filter((a) => `attente-${a.envoi}` !== m.id); retenir(); refus = null; texte.value = m.texte; ajuster(); texte.focus(); dessiner(); }
+  const partir = () => file.seul(async () => {
+    // L'écran refermé, on continue : un fichier en route arrive quand même. Seule la fin de la session arrête tout.
+    while (attente.length) {
+      const a = attente[0]; if (refus === a.envoi) break;
+      let m;
+      try { m = await api('POST', '', corpsDe(blobs.get(a.envoi)?.blob ? { ...a, piece: { ...a.piece, depot: await deposer(a) } } : a)); }
+      catch (e) { if (e.code === 'fichier_absent' && !a.refait) { a.depot = null; a.refait = true; continue; } if (refuse(e)) { refus = a.envoi; dire(e.message); dessiner(); break; } throw e; }
+      const l = lignes.get(`attente-${a.envoi}`); lignes.delete(`attente-${a.envoi}`);
+      oter(a.envoi); connus.add(m.id);
+      if (!trouver(m.id)) recus = [...recus, m];
+      if (m.piece?.sticker) { if (miens) miens.le = 0; if (!panneau) lireMiens().catch(() => {}); } // les préférés ont bougé : prêts pour la prochaine ouverture
+      if (m.piece?.nature === 'banque') lireBanque().catch(() => {});
+      if (l) l.el.classList.remove('attend');
+      dessiner();
+    }
+  });
+  function reprendre(m) { oter(m.id.slice(8)); refus = null; if (m.piece) { dessiner(); return; } texte.value = m.texte; ajuster(); texte.focus(); dessiner(); }
   async function envoyer(t = texte.value.trim()) {
     if (!t) return;
     geste = Date.now();
     if (edite) { const m = edite; edite = null; poser(''); if (t !== m.texte) try { remplacer(await api('PUT', '/modifier', { id: m.id, texte: t })); } catch (e) { dire(e.message); texte.value = t; ajuster(); } return; }
     const a = { envoi: crypto.randomUUID(), texte: t, le: new Date().toISOString(), ...(cite ? { cite: cite.id } : {}) };
-    attente.push(a); retenir(); cite = null; poser(''); vibrer(8);
+    file.garder(a); attente.push(a); cite = null; poser(''); vibrer(8);
     if (cherche) fermerRecherche();
     dessiner(true); arriver(`attente-${a.envoi}`); feter(t);
     try { await partir(); } catch { /* il attend : la prochaine lecture le renverra */ }
@@ -271,10 +273,10 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   /** Un sticker déjà dans la collection : rien à envoyer, le serveur le recopie. */
   function reprendreSticker(x) {
     const a = { envoi: crypto.randomUUID(), texte: '', le: new Date().toISOString(), piece: { nature: 'sticker', sticker: x.id, ...(x.l && x.h ? { l: x.l, h: x.h } : {}) }, ...(cite ? { cite: cite.id } : {}) };
-    blobs.set(a.envoi, { url: x.url }); ajouter(a); retenir();
+    blobs.set(a.envoi, { url: x.url }); ajouter(a);
   }
   function ajouter(a) {
-    attente.push(a); cite = null; geste = Date.now(); dessus(); ouvrirAjout(false); if (cherche) fermerRecherche();
+    file.garder(a, blobs.get(a.envoi)?.blob); attente.push(a); cite = null; geste = Date.now(); dessus(); ouvrirAjout(false); if (cherche) fermerRecherche();
     dessiner(true); arriver(`attente-${a.envoi}`); vibrer(8); partir().catch(() => { /* il attend : la prochaine lecture le renverra */ });
   }
   /** Le fichier va droit dans le coffre. Recommencer après une coupure reprend la même place tant qu'il n'est pas arrivé. */
@@ -288,6 +290,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
       x.upload.onprogress = (e) => { if (e.lengthComputable) objets.get(a.envoi)?.avance?.(e.loaded / e.total); };
       x.onload = () => (x.status < 300 ? oui() : rate(x.status === 400 || x.status === 403 ? 422 : 0, x.responseText.includes('EntityTooLarge') ? 'Ce fichier est trop lourd.' : 'L’envoi a été refusé. Recommencez.'));
       x.onerror = x.ontimeout = () => rate(0, 'Pas de réseau.'); x.timeout = 3_600_000; x.open('POST', url); x.send(corpsF);
+      const fini = file.surCoupure(() => x.abort()); x.onabort = () => rate(0, 'Arrêté.'); x.onloadend = fini;
     });
     objets.get(a.envoi)?.avance?.(1); a.depot = depot;
     return depot;
@@ -616,7 +619,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
     if (cleBanque) { onglets.lastChild.hidden = false; if (onglet === 'banque' && panneau && !pourQui) montrerOnglet('banque'); }
   }
   async function ouvrirBanque() {
-    try { banque ??= (await import('./banque.js')).creerBanque({ cle: cleBanque, connus: () => servis, figer, choisir: (x) => { vibrer(8); ouvrirPano(false); ajouter({ envoi: crypto.randomUUID(), texte: '', le: new Date().toISOString(), piece: { nature: 'banque', ...x }, ...(cite ? { cite: cite.id } : {}) }); retenir(); } }); } catch { dire('La banque n’arrive pas. Réessayez dans un instant.'); return; }
+    try { banque ??= (await import('./banque.js')).creerBanque({ cle: cleBanque, connus: () => servis, figer, choisir: (x) => { vibrer(8); ouvrirPano(false); ajouter({ envoi: crypto.randomUUID(), texte: '', le: new Date().toISOString(), piece: { nature: 'banque', ...x }, ...(cite ? { cite: cite.id } : {}) }); } }); } catch { dire('La banque n’arrive pas. Réessayez dans un instant.'); return; }
     if (!tendances.firstChild) tendances.append(...banque.contenu); banque.ouvrir();
   }
   function montrerOnglet(voulu) {
