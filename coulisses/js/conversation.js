@@ -123,7 +123,7 @@ export function creerConversation({ moi, autre, sous = '', api, dire, memoire, d
   const retenir = () => memoire.ecrire('attente', attente.filter((a) => !a.piece || a.piece.sticker || a.piece.nature === 'banque'));
   // --- les messages
   // Après un envoi, on reste en bas le temps que tout se pose (le panneau se ferme, l'image arrive), sauf si le doigt reprend la main.
-  let colle = 0;
+  let colle = Date.now() + 2000; // à l'ouverture aussi : on arrive sur le dernier message, même si la page n'était pas encore posée
   const enBas = () => Date.now() < colle || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 140;
   const descendre = (doux) => fil.scrollTo({ top: fil.scrollHeight, behavior: doux && !calme() ? 'smooth' : 'instant' });
   const tous = () => ranger(recus, attente, moi), trouver = (id) => recus.find((m) => m.id === id);
