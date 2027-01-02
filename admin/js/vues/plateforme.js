@@ -20,7 +20,7 @@ export async function monter(el, ctx, pages) {
       h('div', { class: 'tete' }, h('h2', { class: `grand etat-${e.niveau}` }, e.titre), h('p', { class: 'sous' }, e.sous)),
       h('div', { class: 'colonnes de-plateforme' }, h('div', {}, r.veille ? voyants(r.veille.voyants) : null, regles(r)), h('div', {}, r.veille ? argent(r) : null, horloge.carte)));
     horloge.placer();
-    if (premiere && !calme()) for (const [i, b] of [...el.querySelectorAll('.pouls i, .reserve i, .barres i')].entries()) b.animate([{ transform: b.closest('.reserve') ? 'scaleX(0)' : 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: 80 + Math.min(i, 60) * 9, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
+    if (premiere && !calme()) for (const [i, b] of [...el.querySelectorAll('.pouls i, .enveloppe i, .barres i')].entries()) b.animate([{ transform: b.closest('.enveloppe') ? 'scaleX(0)' : 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: 80 + Math.min(i, 60) * 9, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
     premiere = false;
   }
 
@@ -42,7 +42,7 @@ export async function monter(el, ctx, pages) {
   // ------------------------------------------------------------------------------------------ l'argent
 
   function argent(r) {
-    const c = r.veille.cout, x = budget(c), jauge = h('div', { class: 'reserve', role: 'img', 'aria-label': `${dollars(c.depense)} dépensés sur ${dollars(c.budget)}, ${dollars(c.prevu)} prévus à la fin du mois` }, h('i'), h('u'));
+    const c = r.veille.cout, x = budget(c), jauge = h('div', { class: 'enveloppe', role: 'img', 'aria-label': `${dollars(c.depense)} dépensés sur ${dollars(c.budget)}, ${dollars(c.prevu)} prévus à la fin du mois` }, h('i'), h('u'));
     jauge.style.setProperty('--a', x.depense); jauge.style.setProperty('--p', x.prevu);
     const plus = Math.max(...c.jours.map((j) => j.n), .01);
     return h('section', { class: 'bloc' }, h('p', { class: 'sur' }, 'Ce mois-ci'), h('h3', { class: 'somme' }, dollars(c.depense)), h('p', { class: 'sous' }, `Sur ${dollars(c.budget)}. À ce rythme, ${dollars(c.prevu)} à la fin du mois.`), jauge,

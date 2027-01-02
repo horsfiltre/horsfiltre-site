@@ -15,7 +15,7 @@ const nomDe = (ctx, nom) => `CV ${ctx.moi.prenom} ${nom}`;
 
 // ------------------------------------------------------------------------------------------------ la scène
 
-export const affiches = (ctx, { bases }) => bases.filter((c) => c.proposee).map((c) => ({ rang: 40, haut: c.domaine, titre: c.actuelle ? 'Votre CV a changé.' : 'Votre CV est prêt.', texte: c.actuelle ? `${ctx.moi.accompagnant} l’a repris. Voyez ce qui change, puis dites si c’est bien vous.` : `${ctx.moi.accompagnant} vient de l’écrire. Dites-lui si c’est bien vous.`, bouton: c.actuelle ? 'Voir ce qui change' : 'Le lire', etoffe: 4, nom: c.domaine, geste: () => proposition(ctx, c, c.domaine) }));
+export const affiches = (ctx, { bases }) => bases.filter((c) => c.proposee).map((c) => ({ rang: 40, haut: c.domaine, titre: c.actuelle ? 'Votre CV a changé.' : 'Votre CV est prêt.', texte: c.actuelle ? `${ctx.moi.accompagnant} l’a repris. Voyez ce qui change, puis dites si c’est bien vous.` : `${ctx.moi.accompagnant} l’a écrit. Dites si c’est bien vous.`, bouton: c.actuelle ? 'Voir ce qui change' : 'Le lire', etoffe: 4, nom: c.domaine, geste: () => proposition(ctx, c, c.domaine) }));
 export const etage = (ctx, { bases }) => ({ titre: 'Vos CV', sous: 'un par domaine', cartes: bases.map((c) => h('button', { type: 'button', class: `page${c.vignette ? ' vraie' : ''}`, onclick: () => (c.proposee ? proposition(ctx, c, c.domaine) : base(ctx, c)) }, c.vignette ? h('img', { src: c.vignette, alt: '' }) : null, h('span', {}, h('b', {}, c.domaine), h('em', {}, c.proposee ? 'À lire' : `Modifié ${depuis(c.actuelle.le)}`)))) });
 /** Ce que les autres modules peuvent demander à celui-ci. */
 export const gestes = {
@@ -49,8 +49,8 @@ function vueOffre(ctx, c, { doc, f, code, analyse, offre, cible, d, relire }) {
       const p = preuves({ liste: l, f, garde, ...(code && cible ? { repondre: async (r) => { ctx.memoire.ecrire(k, garde); if (await copier(completer(code, offre, r))) { ctx.dire('Copié, avec vos réponses. Collez dans Claude.'); attendreReponse(ctx, c, cible, d); } else ctx.dire('Votre navigateur a refusé la copie.'); } } : {}) });
       c.etat.textContent = bilanOffre(l); c.avant.replaceChildren(p.el); p.montrer(); return;
     }
-    f.allumer(null); c.etat.textContent = 'Claude lit l’offre comme un recruteur, et cherche vos preuves.';
-    if (!code) { c.plus.append(h('p', {}, `${ctx.moi.accompagnant} s’en occupe avec vous.`)); return; }
+    f.allumer(null); c.etat.textContent = 'Claude peut lire l’offre comme un recruteur, et chercher vos preuves.';
+    if (!code) { c.plus.append(h('p', {}, `Vous pouvez en parler avec ${ctx.moi.accompagnant}.`)); return; }
     const un = bouton('Lui demander', async () => { if (!await copier(demanderLecture(code, offre))) { ctx.dire('Votre navigateur a refusé la copie.'); return; } ctx.dire('Copié. Collez dans Claude, puis rapportez sa réponse.'); un.replaceWith(bouton('Coller sa réponse', async () => { const t = await presse(), a = t && lireAnalyse(t); if (a) relire(a); else ctx.dire('Copiez d’abord toute la réponse de Claude.'); })); });
     c.plus.append(un);
   } };
@@ -114,7 +114,7 @@ async function lancer(ctx, brut, cible, d) {
     try {
       await ctx.api('PUT', '/confirmer', { empreinte: x.empreinte, version: cible.version, ...(cible.candidatureId ? { candidatureId: cible.candidatureId, analyse } : { id: cible.id, vignette: await vignette(doc).catch(() => null) }) });
       ctx.memoire.oublier(k); await ctx.relire(); vibrer([10, 40, 16]); ctx.fermer(9);
-      if (cible.suite) cible.suite(); else ctx.dire(`C’est confirmé. ${ctx.moi.accompagnant} est prévenu.`);
+      if (cible.suite) cible.suite(); else ctx.dire('C’est confirmé.');
     } catch (e) { ctx.dire(e.message); ok.disabled = false; }
   });
   c.bas(bouton('Changer', () => ctx.fermer(), 'plein doux'), ok);
@@ -140,7 +140,7 @@ function bloque(ctx, c, x, cible, d) {
   const autour = n ? h('div', { class: 'autour', role: 'group', 'aria-label': `Ligne ${n}` }, [n - 2, n - 1, n, n + 1, n + 2].filter((i) => i >= 1 && i <= L.length).map((i) => h('p', { class: i === n ? 'ici' : '' }, L[i - 1].trim().slice(0, 170) || ' '))) : null;
   const reprendre = bouton('Coller sa réponse', async () => { const t = await presse(); if (t?.trim()) { ctx.fermer(); lancer(ctx, t, cible, d); } else { ctx.dire('Copiez d’abord la réponse de Claude.'); ctx.fermer(); } });
   const claude = bouton('Copier pour Claude', async () => { if (!await copier(pourClaude(code, faute, x.r))) { ctx.dire('Votre navigateur a refusé la copie.'); return; } ctx.dire('Copié, avec la faute et la demande. Collez dans Claude.'); claude.className = 'plein doux'; claude.textContent = 'Copier encore'; c.bas(claude, reprendre); });
-  const aide = petit(`Demander à ${ctx.moi.accompagnant}`, async () => { aide.disabled = true; try { await ctx.api('PUT', '/aide', { ...(cible.candidatureId ? { candidatureId: cible.candidatureId } : { id: cible.id }), version: cible.version, code: code || ' ', ligne: n, dit: faute.dit }); ctx.fermer(9); ctx.dire(`${ctx.moi.accompagnant} a le code et la ligne. Il s’en occupe.`); } catch (e) { ctx.dire(e.message); aide.disabled = false; } });
+  const aide = petit(`Demander à ${ctx.moi.accompagnant}`, async () => { aide.disabled = true; try { await ctx.api('PUT', '/aide', { ...(cible.candidatureId ? { candidatureId: cible.candidatureId } : { id: cible.id }), version: cible.version, code: code || ' ', ligne: n, dit: faute.dit }); ctx.fermer(9); ctx.dire(`C’est envoyé. ${ctx.moi.accompagnant} a le code et la ligne.`); } catch (e) { ctx.dire(e.message); aide.disabled = false; } });
   c.corps.classList.add('bloque'); c.corps.replaceChildren(...[titre(n ? 'Une ligne bloque.' : 'Il manque un morceau.'), h('p', { class: 'etatC', role: 'alert' }, faute.dit), autour, h('div', { class: 'deux' }, code.startsWith('\\documentclass') ? aide : null)].filter(Boolean));
   if (code.startsWith('\\documentclass')) c.bas(bouton('Revenir', () => ctx.fermer(), 'plein doux'), claude); else c.bas(bouton('Revenir', () => ctx.fermer()));
   c.corps.querySelector('h1').focus({ preventScroll: true });
@@ -163,7 +163,7 @@ function montrer(ctx, v, o) {
   });
 }
 function anciennes(ctx, v, nom) {
-  ctx.ouvrir('Versions', scene(ENCRE, nom, titre('Rien n’est perdu.'), h('div', { class: 'etapes une' }, v.versions.slice(1).map((y) => h('button', { type: 'button', onclick: () => { const c = cadre(ctx, `Version du ${new Date(y.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); attente(c, ctx, async () => { const x = c.tenir(await page(ctx, y.empreinte)); if (c.fini()) return; poser(c, x.f); c.etat.textContent = `${bilan(x.doc)}.`; c.bas(recevoir(ctx, x, nom)); }); } }, `${new Date(y.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}, ${y.par === 'equipe' ? ctx.moi.accompagnant : 'vous'}`)))));
+  ctx.ouvrir('Versions', scene(ENCRE, nom, titre('Rien n’est perdu.'), h('div', { class: 'etapes seule' }, v.versions.slice(1).map((y) => h('button', { type: 'button', onclick: () => { const c = cadre(ctx, `Version du ${new Date(y.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); attente(c, ctx, async () => { const x = c.tenir(await page(ctx, y.empreinte)); if (c.fini()) return; poser(c, x.f); c.etat.textContent = `${bilan(x.doc)}.`; c.bas(recevoir(ctx, x, nom)); }); } }, `${new Date(y.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}, ${y.par === 'equipe' ? ctx.moi.accompagnant : 'vous'}`)))));
 }
 /** Un CV de base : la page, et son code, qui sert à préparer tous les autres. */
 function base(ctx, v) {
