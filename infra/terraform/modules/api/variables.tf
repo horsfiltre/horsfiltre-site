@@ -135,3 +135,40 @@ variable "observation" {
   })
   default = null
 }
+
+variable "coulisses" {
+  description = <<-EOT
+    La fonction des Coulisses (module coulisses). `null` : elles n'existent pas, et l'administration reste servie par la fonction de l'API.
+    Sinon, `/v1/coulisses/*` et `/v1/admin/*` vont à cette fonction, qui seule a les droits sur les fichiers et sur les comptes.
+  EOT
+  type = object({
+    nom_fonction   = string
+    arn_d_appel    = string
+    delai_secondes = number
+  })
+  default = null
+}
+
+variable "debit_coulisses" {
+  description = "Demandes par seconde sur chaque route des Coulisses et de l'administration. Une page en envoie une dizaine d'un coup."
+  type        = number
+  default     = 50
+}
+
+variable "rafale_coulisses" {
+  description = "Rafale autorisée sur chaque route des Coulisses et de l'administration."
+  type        = number
+  default     = 100
+}
+
+variable "debit_connexion" {
+  description = "Demandes par seconde pour demander un code et pour l'essayer. L'API compte en plus les essais par code, par personne et par connexion."
+  type        = number
+  default     = 5
+}
+
+variable "rafale_connexion" {
+  description = "Rafale autorisée pour demander un code et pour l'essayer."
+  type        = number
+  default     = 10
+}

@@ -100,3 +100,21 @@ Séparément, dans un lot à part : remplir `PRODUCTION` dans `public/assets/js/
 - Il ne publie pas l'interface d'administration (projet Cloudflare Pages `admin.horsfiltre.fr` et Cloudflare Access).
 - Il ne gère pas les enregistrements DNS : Cloudflare est modifié à la main, comme pour le domaine d'envoi.
 - `protection_suppression` empêche de détruire la table et le pool par erreur : les retirer demande un geste explicite.
+
+## Les Coulisses
+
+Elles sont décrites ici et **éteintes** : `coulisses_installees` vaut `false` dans `production.tf`. Tant que c'est le cas, le plan n'en dit rien.
+
+Les installer suit un pas à pas à part : `docs/operations/coulisses-en-production.md`. Le pourquoi est dans l'ADR-0027. Une fois allumé, l'interrupteur ne se remet **jamais** à `false` : Terraform refuse, parce que cela effacerait les fichiers et les comptes des candidats.
+
+## Essayer sans toucher à rien
+
+Les essais simulent Amazon : aucun compte, aucun droit, aucun état. Les archives doivent exister (`construire:api`).
+
+```powershell
+cd infra\terraform\environnements\prod
+terraform init -backend=false
+terraform test
+```
+
+Attendu : `Success! 8 passed, 0 failed.` Pour travailler ensuite sur la vraie production, relancer `terraform init -reconfigure`.

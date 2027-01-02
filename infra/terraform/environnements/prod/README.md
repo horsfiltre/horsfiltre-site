@@ -1,5 +1,7 @@
 # Production : domaine d'envoi des e-mails
 
+La plateforme (API, administration, Coulisses) est décrite dans `PRODUCTION.md`, dans ce même dossier.
+
 Crée dans `horsfiltre-prod` l'identité SES du domaine `horsfiltre.fr` (signature DKIM, adresse de retour `envoi.horsfiltre.fr`), l'ensemble de configuration, la liste de suppression, les événements vers EventBridge et les deux alarmes de réputation.
 
 Il se lance **à la main, avec votre accès nominatif**, comme l'amorçage. Le pipeline ne l'appliquera qu'à partir du lot 6.
