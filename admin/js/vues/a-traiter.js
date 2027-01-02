@@ -173,7 +173,7 @@ export async function monter(el, ctx) {
       plateforme: () => ({ haut: c.plateforme.nom, titre: c.plateforme.phrase, corps: [c.plateforme.faire ? h('p', { class: 'sous' }, c.plateforme.faire) : null], pied: [h('a', { class: 'principal', href: '#pilotage/plateforme' }, 'Voir la plateforme')] }),
       nouvelle: () => ({ haut: 'Nouvelle réservation', titre: `${r.prenom}, ${libelleJour(r.debut)} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [principal('C’est vu', (e) => regler(c, e.currentTarget, { vue: true }, 'Vu')), annuler(r)] }),
-      echange: () => ({ haut: quand, titre: Date.parse(r.debut) <= Date.now() ? `${r.prenom} est avec vous.` : `${r.prenom}, ${motJour(r.debut) === 'AUJ.' ? 'aujourd’hui' : 'demain'} à ${heureTexte(r.debut)}.`, corps: personne(),
+      echange: () => ({ haut: quand, titre: `${r.prenom}, ${motJour(r.debut) === 'AUJ.' ? 'aujourd’hui' : 'demain'} à ${heureTexte(r.debut)}.`, corps: personne(),
         pied: [r.canal === 'whatsapp' ? (whatsapp && sortie('Ouvrir WhatsApp', whatsapp)) : (visio && sortie('Ouvrir la visio', visio)), annuler(r)] }),
       decision: () => ({ haut: `Échange du ${quand}`, titre: `On accompagne ${r.prenom} ?`, corps: personne(),
         pied: [aTenir('Gardez appuyé pour dire oui', (b) => regler(c, b, { issue: 'accompagne' }, 'C’est oui', { revenir: true })),

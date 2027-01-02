@@ -15,7 +15,7 @@ export function ouvrir(ctx, { candidatures }) {
     return;
   }
   const rangs = candidatures.map((c) => ({ c, el: affiche(c.etoffe, c.entreprise, ETAPES[c.etape], (el) => fiche(ctx, c, el)) })), rien = h('p', { class: 'vide', role: 'status' });
-  const filtrer = (v) => { const vus = rangs.filter((r) => { const oui = correspond(r.c.entreprise, v); r.el.hidden = !oui; return oui; }); rien.textContent = vus.length ? '' : 'Aucune entreprise ne commence ainsi.'; rien.hidden = vus.length > 0; return vus; };
+  const filtrer = (v) => { const vus = rangs.filter((r) => { const oui = correspond(r.c.entreprise, v); r.el.hidden = !oui; return oui; }); rien.textContent = vus.length ? '' : 'Aucune entreprise à ce nom.'; rien.hidden = vus.length > 0; return vus; };
   const champ = candidatures.length >= RECHERCHE_DES ? h('input', { class: 'chercher', type: 'search', placeholder: 'Les premières lettres', 'aria-label': 'Chercher une entreprise', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', oninput: (e) => filtrer(e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const [un] = filtrer(e.target.value); if (un) { e.target.blur(); fiche(ctx, un.c, un.el); } } } }) : null;
   rien.hidden = true;
   ctx.ouvrir('Qui vous appelle ?', [h('h1', { class: 'titre', tabindex: '-1' }, 'Qui vous appelle ?'), champ, rien, h('div', { class: 'grilleA' }, rangs.map((r) => r.el))]);
@@ -26,12 +26,12 @@ function fiche(ctx, c, depuis) {
   const onglets = h('div', { class: 'onglets', role: 'group', 'aria-label': 'Documents' }, PAGES.map(([cle, nom]) => h('button', { type: 'button', onclick: () => { vibrer(6); montrer(cle); } }, nom)));
   const attend = (t) => h('div', { class: 'feuille' }, h('div', { class: 'papier' }, h('h2', {}, t)));
   // Le CV se prépare dès l'ouverture : quand on le demande, il est déjà là.
-  let page; const cv = c.cv ? Promise.resolve(ctx.demander('cv', 'page', c.cv)).then((el) => { page = el; if (el && ici === 'cv') montrer('cv'); }).catch(() => {}) : null; let ici = '';
+  let page, rate = false, ici = ''; const cv = c.cv ? Promise.resolve(ctx.demander('cv', 'page', c.cv)).then((el) => { page = el; rate = !el; }, () => { rate = true; }).then(() => { if (ici === 'cv') montrer('cv'); }) : null;
   function montrer(cle) {
     ici = cle;
     [...onglets.children].forEach((b, i) => { const ici = PAGES[i][0] === cle; b.classList.toggle('ici', ici); b.setAttribute('aria-pressed', String(ici)); });
     const t = c.documents[cle];
-    zone.replaceChildren(...(cle === 'patch' ? lecteur(t || SECOURS) : cle === 'cv' ? [page ? h('div', { class: 'feuille' }, page) : attend(cv ? 'Votre CV arrive.' : 'Pas encore de CV pour celle-ci.')] : [t ? h('div', { class: 'feuille' }, courrier(t)) : attend('Pas de lettre pour celle-ci.')]));
+    zone.replaceChildren(...(cle === 'patch' ? lecteur(t || SECOURS) : cle === 'cv' ? [page ? h('div', { class: 'feuille' }, page) : attend(rate ? 'Votre CV ne s’affiche pas.' : cv ? 'Votre CV arrive.' : 'Pas encore de CV pour celle-ci.')] : [t ? h('div', { class: 'feuille' }, courrier(t)) : attend('Pas de lettre pour celle-ci.')]));
   }
   // L'écran ne s'éteint pas pendant qu'on parle.
   let verrou;
